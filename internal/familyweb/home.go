@@ -69,6 +69,8 @@ var (
 	homeNotices = map[string]string{
 		"connected":     "Deine Familie ist angelegt und die Kinder sind verbunden. Verbinde als Nächstes das Gerät deines Kindes.",
 		"child-deleted": "Das Profil ist gelöscht.",
+		// A guardian chose a new password through a link.
+		"password-set": "Dein Passwort ist gespeichert. Auf allen anderen Geräten bist du abgemeldet.",
 	}
 	homeAlerts = map[string]string{
 		"unconnected": "Deine Familie ist angelegt, aber die Kinder wurden nicht verbunden. Verbindet sie unter «Kontakte» mit einem Code.",

@@ -16,8 +16,15 @@ import (
 type fakeDirectory struct {
 	mu       sync.Mutex
 	emails   map[string][2]string
+	hashes   map[string]string
 	inactive map[string]bool
 	fail     bool
+}
+
+func (d *fakeDirectory) hashOf(email string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.hashes[email]
 }
 
 func (d *fakeDirectory) Has(email string) bool {
@@ -27,7 +34,7 @@ func (d *fakeDirectory) Has(email string) bool {
 	return ok
 }
 
-func (d *fakeDirectory) Register(email, guardianID, tenantID string) error {
+func (d *fakeDirectory) Register(email, guardianID, tenantID, passwordHash string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.fail {
@@ -37,6 +44,10 @@ func (d *fakeDirectory) Register(email, guardianID, tenantID string) error {
 		return errors.New("exists")
 	}
 	d.emails[email] = [2]string{guardianID, tenantID}
+	if d.hashes == nil {
+		d.hashes = make(map[string]string)
+	}
+	d.hashes[email] = passwordHash
 	return nil
 }
 
@@ -228,9 +239,22 @@ func (r *rig) get(target string) *httptest.ResponseRecorder {
 	return rec
 }
 
+// post sends a form as a page of this origin does. The last step is always
+// answered with a valid password unless the form chooses one itself: most
+// tests are about the registration, not about the password.
 func (r *rig) post(target string, form url.Values) *httptest.ResponseRecorder {
+	if target == "/join/verify" && form != nil && form["password"] == nil && form["password_repeat"] == nil {
+		copied := url.Values{}
+		for k, v := range form {
+			copied[k] = append([]string(nil), v...)
+		}
+		copied.Set("password", "ein gültiges Passwort")
+		copied.Set("password_repeat", "ein gültiges Passwort")
+		form = copied
+	}
 	req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "https://"+req.Host)
 	rec := httptest.NewRecorder()
 	r.routes.ServeHTTP(rec, req)
 	return rec

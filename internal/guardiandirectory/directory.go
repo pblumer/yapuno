@@ -16,6 +16,7 @@ import (
 
 	"github.com/pblumer/yapuno/internal/familydashboard"
 	"github.com/pblumer/yapuno/internal/guardianlogin"
+	"github.com/pblumer/yapuno/internal/guardianpassword"
 )
 
 var (
@@ -29,6 +30,9 @@ type Entry struct {
 	GuardianID string `json:"guardian_id"`
 	TenantID   string `json:"tenant_id"`
 	Active     bool   `json:"active"`
+	// PasswordHash is the encoded Argon2id hash of the guardian's password,
+	// or empty while the guardian has not chosen one yet.
+	PasswordHash string `json:"password_hash,omitempty"`
 }
 
 type document struct {
@@ -136,7 +140,8 @@ func (d *Directory) read() ([]Entry, error) {
 	seenGuardian := make(map[string]bool)
 	for _, e := range doc.Guardians {
 		normalized, ok := normalize(e.Email)
-		if !ok || normalized != e.Email || e.GuardianID == "" || e.TenantID == "" || strings.ContainsAny(e.GuardianID+e.TenantID, "\x00\r\n") {
+		if !ok || normalized != e.Email || e.GuardianID == "" || e.TenantID == "" || strings.ContainsAny(e.GuardianID+e.TenantID, "\x00\r\n") ||
+			(e.PasswordHash != "" && !guardianpassword.Valid(e.PasswordHash)) {
 			return nil, ErrUnavailable
 		}
 		key := e.TenantID + "\x00" + e.GuardianID
@@ -167,7 +172,7 @@ func (d *Directory) LookupGuardian(ctx context.Context, email string) (guardianl
 	}
 	for _, e := range entries {
 		if e.Email == normalized && e.Active && !d.locked(e.GuardianID, e.TenantID) && len(d.families.Cards(e.GuardianID, e.TenantID)) > 0 {
-			return guardianlogin.Principal{Email: e.Email, GuardianID: e.GuardianID, TenantID: e.TenantID, Active: true}, nil
+			return guardianlogin.Principal{Email: e.Email, GuardianID: e.GuardianID, TenantID: e.TenantID, Active: true, PasswordHash: e.PasswordHash}, nil
 		}
 	}
 	return guardianlogin.Principal{}, nil
@@ -277,9 +282,12 @@ func (d *Directory) write(entries []Entry) error {
 // caller must have proven control of the address with a one-time link and
 // must be allowed to create this guardian. The identity is admitted for
 // sign-in only once it also holds a child grant in the family store.
-func (d *Directory) Register(email, guardianID, tenantID string) error {
+// passwordHash is an encoded hash from guardianpassword, or empty for a
+// guardian who chooses a password later.
+func (d *Directory) Register(email, guardianID, tenantID, passwordHash string) error {
 	normalized, ok := normalize(email)
-	if !ok || guardianID == "" || tenantID == "" || strings.ContainsAny(guardianID+tenantID, "\x00\r\n") {
+	if !ok || guardianID == "" || tenantID == "" || strings.ContainsAny(guardianID+tenantID, "\x00\r\n") ||
+		(passwordHash != "" && !guardianpassword.Valid(passwordHash)) {
 		return ErrInvalid
 	}
 	d.writes.Lock()
@@ -293,11 +301,40 @@ func (d *Directory) Register(email, guardianID, tenantID string) error {
 			return ErrExists
 		}
 	}
-	next := append(append([]Entry{}, entries...), Entry{Email: normalized, GuardianID: guardianID, TenantID: tenantID, Active: true})
+	next := append(append([]Entry{}, entries...), Entry{Email: normalized, GuardianID: guardianID, TenantID: tenantID, Active: true, PasswordHash: passwordHash})
 	if err := d.write(next); err != nil {
 		return ErrUnavailable
 	}
 	return nil
+}
+
+// SetPassword stores a new password hash for an active guardian and replaces
+// any earlier one. It is a trusted call: the caller must have authenticated
+// the guardian, for example with a one-time link sent to their address.
+func (d *Directory) SetPassword(guardianID, tenantID, passwordHash string) error {
+	if guardianID == "" || tenantID == "" || !guardianpassword.Valid(passwordHash) {
+		return ErrInvalid
+	}
+	d.writes.Lock()
+	defer d.writes.Unlock()
+	entries, err := d.read()
+	if err != nil {
+		return err
+	}
+	next := append([]Entry{}, entries...)
+	for i, e := range next {
+		if e.GuardianID == guardianID && e.TenantID == tenantID {
+			if !e.Active {
+				return ErrInvalid
+			}
+			next[i].PasswordHash = passwordHash
+			if err := d.write(next); err != nil {
+				return ErrUnavailable
+			}
+			return nil
+		}
+	}
+	return ErrInvalid
 }
 
 // RemoveTenant deletes the identities of every guardian of one family and

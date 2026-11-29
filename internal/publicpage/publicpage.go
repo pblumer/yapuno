@@ -30,7 +30,7 @@ const componentCSS = `body{margin:0}
 .yp-page form{display:flex;flex-direction:column;gap:.6rem}
 .yp-page p+form{margin-top:.9rem}
 .yp-page label.yp-field{display:flex;flex-direction:column;gap:.3rem;font-weight:700}
-.yp-page input[type=email],.yp-page input[type=text]{width:100%;min-height:48px;padding:.6rem .8rem;border:2px solid var(--yp-text-muted);border-radius:var(--yp-radius);background:var(--yp-bg);color:var(--yp-text);font:inherit}
+.yp-page input[type=email],.yp-page input[type=text],.yp-page input[type=password]{width:100%;min-height:48px;padding:.6rem .8rem;border:2px solid var(--yp-text-muted);border-radius:var(--yp-radius);background:var(--yp-bg);color:var(--yp-text);font:inherit}
 .yp-check{display:flex;gap:.6rem;align-items:flex-start;min-height:44px;padding:.5rem 0}
 .yp-check input{width:1.4rem;height:1.4rem;flex:none;margin:0;accent-color:var(--yp-accent)}
 .yp-page button.yp-quiet{border:2px solid var(--yp-text-muted);background:var(--yp-surface);color:var(--yp-text)}

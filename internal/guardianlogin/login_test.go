@@ -13,11 +13,30 @@ import (
 )
 
 type directory struct {
+	mu        sync.Mutex
 	principal Principal
 	errorFlag bool
+	// sets counts stored passwords, setFor names the last guardian.
+	sets    int
+	setFor  string
+	failSet bool
+}
+
+func (d *directory) SetPassword(guardianID, tenantID, hash string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.failSet {
+		return errStore
+	}
+	d.sets++
+	d.setFor = tenantID + "/" + guardianID
+	d.principal.PasswordHash = hash
+	return nil
 }
 
 func (d *directory) LookupGuardian(_ context.Context, email string) (Principal, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.errorFlag {
 		return Principal{}, errors.New("directory offline")
 	}
@@ -44,11 +63,29 @@ type sessionIssuer struct {
 	mu                   sync.Mutex
 	count                int
 	guardianID, tenantID string
+	// revoked counts "sign out everywhere"; order, if set, records the calls.
+	revoked int
+	order   *[]string
+}
+
+func (s *sessionIssuer) note(call string) {
+	if s.order != nil {
+		*s.order = append(*s.order, call)
+	}
+}
+
+func (s *sessionIssuer) RevokeAll(guardianID, tenantID string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.revoked++
+	s.note("revoke")
+	return 0
 }
 
 func (s *sessionIssuer) IssueVerified(_ http.ResponseWriter, guardianID, tenantID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.note("short")
 	s.count++
 	s.guardianID = guardianID
 	s.tenantID = tenantID
@@ -62,7 +99,7 @@ func harness(t *testing.T) (*Handler, *directory, *sender, *sessionIssuer, *time
 	dir := &directory{principal: Principal{GuardianID: "g-1", TenantID: "t-1", Email: "parent@example.org", Active: true}}
 	email := &sender{}
 	sessions := &sessionIssuer{}
-	h, err := New(Config{Origin: "https://yapuno.example.org", Directory: dir, Sender: email, Sessions: sessions, Now: func() time.Time { return now }})
+	h, err := New(Config{Origin: "https://yapuno.example.org", Directory: dir, Sender: email, Sessions: sessions, Now: func() time.Time { return now }, Passwords: dir, EndSessions: sessions})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,13 +113,10 @@ func start(h *Handler, email string) *httptest.ResponseRecorder {
 	h.Routes().ServeHTTP(w, r)
 	return w
 }
+
+// verify follows a link and chooses a valid password on its page.
 func verify(h *Handler, token string) *httptest.ResponseRecorder {
-	form := url.Values{"token": {token}}
-	r := httptest.NewRequest(http.MethodPost, "https://yapuno.example.org/login/verify", strings.NewReader(form.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w := httptest.NewRecorder()
-	h.Routes().ServeHTTP(w, r)
-	return w
+	return post(h, "/login/verify", url.Values{"token": {token}})
 }
 func tokenFromLink(t *testing.T, link string) string {
 	t.Helper()
@@ -108,7 +142,7 @@ func TestOneTimeEmailLoginAndLinkPreview(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "https://yapuno.example.org/login/verify?token="+url.QueryEscape(token), nil)
 	preview := httptest.NewRecorder()
 	h.Routes().ServeHTTP(preview, r)
-	if preview.Code != http.StatusOK || !strings.Contains(preview.Body.String(), "Jetzt anmelden") || preview.Header().Get("Referrer-Policy") != "no-referrer" {
+	if preview.Code != http.StatusOK || !strings.Contains(preview.Body.String(), "Passwort speichern und anmelden") || preview.Header().Get("Referrer-Policy") != "no-referrer" {
 		t.Fatalf("invalid preview: %d", preview.Code)
 	}
 	if sessions.calls() != 0 {

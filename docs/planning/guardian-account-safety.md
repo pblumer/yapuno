@@ -4,15 +4,16 @@
 
 ## Why three steps
 
-A guardian signs in with a link sent by e-mail, so the mailbox is the credential. What helps depends on what was lost:
+A guardian signs in with a password, and a link sent by e-mail lets them choose a new one ([password sign-in](guardian-password-sign-in.md)). So both the password and the mailbox are credentials. What helps depends on what was lost:
 
 | Situation | What helps |
 |---|---|
 | Shared or borrowed computer | **Abmelden** |
 | Device lost, mailbox still safe (other device, mail app locked) | **Überall abmelden** |
+| Password may be known to someone else, mailbox safe | Choose a new password with **Passwort vergessen**: it signs out everywhere else |
 | Device **and** mailbox may be in someone else's hands | **Meinen Zugang sperren** |
 
-Signing out everywhere does not help in the third case: whoever reads the mailbox requests a new link. Only a lock that also stops sign-in links closes that path.
+Signing out everywhere does not help in the last case: whoever reads the mailbox chooses a new password. Only a lock that also stops password sign-in and password links closes that path.
 
 ## Enable
 
@@ -27,15 +28,15 @@ The file is created empty with mode `0600` at start. Without it the page says th
 ## What each action does
 
 - **Abmelden** ends the session of this browser and removes its cookie.
-- **Überall abmelden** (ticked confirmation) ends every session of this guardian, including those of devices on which the guardian [stays signed in](guardian-sessions.md#staying-signed-in-on-a-device-optional), and invalidates sign-in links that were sent but not used. It is not a lock: a new link can be requested.
+- **Überall abmelden** (ticked confirmation) ends every session of this guardian, including those of devices on which the guardian [stays signed in](guardian-sessions.md#staying-signed-in-on-a-device-optional), and invalidates password links that were sent but not used. It is not a lock: the password still signs in, and a new link can be requested.
 - **Meinen Zugang sperren** (ticked confirmation):
   1. optionally locks every device of the guardian's children first ([what a device lock does](device-lost.md)); a finder with a guardian session could have paired a device of their own;
   2. stores the lock durably;
-  3. ends every session and invalidates unused sign-in links;
+  3. ends every session and invalidates unused password links;
   4. sends an e-mail to the other active guardians of the same children, asking them to review devices and contacts. The notice names nobody, contains no address and no link;
   5. shows a confirmation that says who was told, how many child devices were locked and what to do next.
 
-While locked, the guardian gets no sign-in link (the login page answers exactly as for an unknown address) and no session of theirs is accepted, whatever issued it. Children keep chatting with their approved contacts; other guardians keep all their rights.
+While locked, the right password does not sign in, no password link is sent (both pages answer exactly as for an unknown address) and no session of theirs is accepted, whatever issued it. Children keep chatting with their approved contacts; other guardians keep all their rights.
 
 ## Lifting a lock (operator)
 
