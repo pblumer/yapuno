@@ -1,6 +1,6 @@
 # Chess between approved contacts — browser preview
 
-**Status:** engineering preview for synthetic child profiles. Two children whose families approved their contact, and whose guardians each allowed chess, can play chess from their paired devices, live with a clock or by correspondence. **It is not safe for real children:** no playtime quota, no notifications, no real-device or screen-reader evidence. Decision record: [ADR draft: chess](../adr/draft-yapuno-play-chess.md). Issue [#19](https://github.com/pblumer/yapuno/issues/19).
+**Status:** engineering preview for synthetic child profiles. Two children whose families approved their contact, and whose guardians did not switch chess off, can play chess from their paired devices, live with a clock or by correspondence. **It is not safe for real children:** no playtime quota, no notifications, no real-device or screen-reader evidence. Decision record: [ADR draft: chess](../adr/draft-yapuno-play-chess.md). Issue [#19](https://github.com/pblumer/yapuno/issues/19).
 
 ## Enable
 
@@ -18,7 +18,7 @@ The play and games files are needed together and require pairing and contacts; t
 
 ## Flow
 
-1. A guardian opens **Spiele von …** on the family overview and allows chess for their child. It is off by default. The guardians of the other child must do the same for their child.
+1. Chess is allowed by default (opt-out). A guardian can switch it off, and on again, for their own child under **Spiele von …** on the family overview; switched off for either child, the two cannot play each other, and practice and family games stop for that child too.
 2. On the child's home page a knight appears next to each contact the child may play with, marked **Einladung** or **Du bist am Zug** when something is waiting.
 3. The child chooses a mode (correspondence, or live with 5, 10 or 20 minutes plus an increment) and invites. The server chooses colours at random.
 4. The other child accepts or declines. Moves are made by tapping a piece and then one of the highlighted target squares, or by typing a move such as `e2e4`. A pawn reaching the last rank asks for the piece.
