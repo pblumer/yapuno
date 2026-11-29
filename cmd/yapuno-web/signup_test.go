@@ -131,13 +131,13 @@ func TestInvitedFamilyRegistersItselfEndToEnd(t *testing.T) {
 		t.Fatal("second child not shown")
 	}
 
-	// From now on the normal sign-in works for the new address.
-	loginToken := s.requestLink("bruno@example.org")
-	if loginToken == "" {
-		t.Fatal("registered guardian gets no sign-in link")
-	}
-	if w := s.do(http.MethodPost, "/login/verify", nil, url.Values{"token": {loginToken}}); w.Code != http.StatusSeeOther {
+	// From now on the new address signs in with the password chosen while
+	// registering, and that leaves the other session alone.
+	if w := s.do(http.MethodPost, "/login", nil, url.Values{"email": {"bruno@example.org"}, "password": {testPassword}}); w.Code != http.StatusSeeOther || len(w.Result().Cookies()) != 1 {
 		t.Fatalf("sign-in of the registered guardian: %d", w.Code)
+	}
+	if !s.signedIn(bruno) {
+		t.Fatal("a password sign-in ended another session")
 	}
 	// The invitation is spent, and the same address cannot register again.
 	if w := s.do(http.MethodGet, "/join?code="+code, nil, nil); w.Code != http.StatusNotFound {

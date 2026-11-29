@@ -164,17 +164,46 @@ Der Link gilt 10 Minuten und nur einmal.
 Hast du das nicht selbst angefordert, ignoriere diese Nachricht. Ohne den Link wird nichts angelegt.
 `
 
-func registrationMail(from, to, link string) (string, error) {
-	// The server builds the link itself; still require plain HTTPS text.
+// plainLink reports whether a link is plain HTTPS text. The server builds
+// every link itself; this keeps a broken one out of a mail all the same.
+func plainLink(link string) bool {
 	if !strings.HasPrefix(link, "https://") || strings.ContainsAny(link, " \t\r\n\x00<>\"") {
-		return "", errors.New("invalid registration URL")
+		return false
 	}
 	for _, r := range link {
 		if r > unicode.MaxASCII || unicode.IsControl(r) {
-			return "", errors.New("invalid registration URL")
+			return false
 		}
 	}
+	return true
+}
+
+func registrationMail(from, to, link string) (string, error) {
+	if !plainLink(link) {
+		return "", errors.New("invalid registration URL")
+	}
 	return notice(from, to, "Yapuno: Deine Einladung", fmt.Sprintf(registrationText, link)), nil
+}
+
+// passwordText carries the link with which a guardian chooses a password,
+// the first time or after forgetting it. Following the link is the proof of
+// control over the mailbox. It names nobody.
+const passwordText = `Hallo
+
+Mit diesem Link legst du ein neues Passwort für Yapuno fest:
+
+%s
+
+Der Link gilt 10 Minuten und nur einmal. Sobald du das neue Passwort speicherst, bist du auf allen anderen Geräten abgemeldet.
+
+Hast du das nicht selbst angefordert, ignoriere diese Nachricht. Dein bisheriges Passwort gilt dann weiter.
+`
+
+func passwordMail(from, to, link string) (string, error) {
+	if !plainLink(link) {
+		return "", errors.New("invalid password URL")
+	}
+	return notice(from, to, "Yapuno: Passwort festlegen", fmt.Sprintf(passwordText, link)), nil
 }
 
 // SendRegistrationLink sends the confirmation link of an invited

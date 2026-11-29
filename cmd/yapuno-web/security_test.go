@@ -326,7 +326,23 @@ func (s *securityServer) start(withLocks bool) {
 	s.handler, s.notifier = a.handler, a.notifier
 }
 
+// testPassword is what every guardian chooses when a test follows a link
+// without choosing a password itself.
+const testPassword = "ein gültiges Passwort"
+
+// do sends a request as a page of this origin does. A link is always
+// followed with a valid new password unless the form chooses one itself:
+// most tests are about the link, not about the password.
 func (s *securityServer) do(method, path string, cookie *http.Cookie, form url.Values) *httptest.ResponseRecorder {
+	if method == http.MethodPost && (path == "/login/verify" || path == "/join/verify") && form != nil && form["password"] == nil && form["password_repeat"] == nil {
+		copied := url.Values{}
+		for k, v := range form {
+			copied[k] = append([]string(nil), v...)
+		}
+		copied.Set("password", testPassword)
+		copied.Set("password_repeat", testPassword)
+		form = copied
+	}
 	var body *strings.Reader
 	if form != nil {
 		body = strings.NewReader(form.Encode())
@@ -336,6 +352,9 @@ func (s *securityServer) do(method, path string, cookie *http.Cookie, form url.V
 	r := httptest.NewRequest(method, "https://app.example.org"+path, body)
 	if form != nil {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if method == http.MethodPost {
+		r.Header.Set("Origin", "https://app.example.org")
 	}
 	if cookie != nil {
 		r.AddCookie(cookie)

@@ -13,20 +13,24 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/pblumer/yapuno/internal/familystore"
 	"github.com/pblumer/yapuno/internal/guardiannames"
+	"github.com/pblumer/yapuno/internal/guardianpassword"
 	"github.com/pblumer/yapuno/internal/publicpage"
+	"github.com/pblumer/yapuno/internal/sameorigin"
 )
 
 // Directory is the guardian identity directory. Has must answer true when it
 // cannot tell, so nothing is registered on top of an unreadable directory.
 type Directory interface {
 	Has(email string) bool
-	Register(email, guardianID, tenantID string) error
+	// Register stores the identity with the hash of the chosen password.
+	Register(email, guardianID, tenantID, passwordHash string) error
 	ActiveGuardian(ctx context.Context, guardianID, tenantID string) bool
 }
 
@@ -153,7 +157,7 @@ var joinPage = template.Must(template.New("join").Parse(shellOpen + `
 <label class="yp-check"><input type="checkbox" name="confirm" value="yes" required> <span>Ich bin erziehungsberechtigt für dieses Kind.</span></label>
 <button type="submit">Bestätigungslink senden</button></form></section>
 <section aria-labelledby="yp-how"><h2 id="yp-how">Gut zu wissen</h2><ul>
-<li>Du erhältst eine E-Mail mit einem Link. Er gilt 10 Minuten. Erst damit wird deine Familie angelegt.</li>
+<li>Du erhältst eine E-Mail mit einem Link. Er gilt 10 Minuten. Erst damit wird deine Familie angelegt; dabei wählst du dein Passwort.</li>
 {{if .Inviting}}<li>Die Familie, die dich eingeladen hat, sieht deine Adresse nicht. Den Vornamen deines Kindes sieht sie nur, wenn du die Kinder verbindest.</li>
 <li>Verbindest du die Kinder, dürfen sie einander schreiben.{{if .ParentsChat}} Auch die Eltern beider Familien können sich dann schreiben.{{end}} Jede Familie kann die Verbindung jederzeit wieder beenden.</li>
 {{else}}<li>Die Familie, die dich eingeladen hat, sieht weder deine Adresse noch den Namen deines Kindes.</li>
@@ -171,14 +175,22 @@ var messagePage = template.Must(template.New("message").Parse(shellOpen + `
 <p><a class="yp-link" href="/login">Zur Anmeldung</a></p>
 ` + shellClose))
 
+// passwordFields asks for the password with which the guardian signs in
+// from now on. The hidden address lets a password manager store the pair.
+const passwordFields = `{{if .Email}}<input type="email" autocomplete="username" value="{{.Email}}" hidden readonly>{{end}}
+<label class="yp-field">Dein Passwort<input type="password" name="password" autocomplete="new-password" required minlength="{{.Min}}" maxlength="{{.Max}}"></label>
+<label class="yp-field">Passwort wiederholen<input type="password" name="password_repeat" autocomplete="new-password" required minlength="{{.Min}}" maxlength="{{.Max}}"></label>`
+
 var confirmPage = template.Must(template.New("confirm").Parse(shellOpen + `
 <h1>Familie anlegen</h1>
+{{if .Error}}<p class="yp-status" role="alert">{{.Error}}</p>{{end}}
 <p class="yp-muted">Deine E-Mail-Adresse ist bestätigt. Mit dem nächsten Schritt wird deine Familie angelegt und du bist angemeldet.</p>
 <section aria-labelledby="yp-finish"><h2 id="yp-finish">Letzter Schritt</h2>
+<p class="yp-muted">Wähle ein Passwort mit mindestens {{.Min}} Zeichen; Leerzeichen sind erlaubt. Mit E-Mail und Passwort meldest du dich danach an.</p>
 {{if .Inviting}}<p>Die Einladung kommt von der Familie von {{.Inviting}}. Dürfen {{.Child}} und {{.Inviting}} miteinander schreiben?</p>
 <p class="yp-muted">Die andere Familie hat dem schon zugestimmt. Sagst du Ja, sieht sie den Vornamen deines Kindes{{if .ParentsChat}}, und die Eltern beider Familien können sich schreiben{{end}}. Jede Familie kann die Verbindung jederzeit wieder beenden.</p>
-<form method="post" action="/join/verify"><input type="hidden" name="token" value="{{.Token}}"><button type="submit" name="connect" value="yes">Familie anlegen und Kinder verbinden</button><button class="yp-quiet" type="submit" name="connect" value="no">Nur Familie anlegen</button></form>
-{{else}}<form method="post" action="/join/verify"><input type="hidden" name="token" value="{{.Token}}"><button type="submit">Jetzt Familie anlegen</button></form>{{end}}</section>
+<form method="post" action="/join/verify"><input type="hidden" name="token" value="{{.Token}}">` + passwordFields + `<button type="submit" name="connect" value="yes">Familie anlegen und Kinder verbinden</button><button class="yp-quiet" type="submit" name="connect" value="no">Nur Familie anlegen</button></form>
+{{else}}<form method="post" action="/join/verify"><input type="hidden" name="token" value="{{.Token}}">` + passwordFields + `<button type="submit">Jetzt Familie anlegen</button></form>{{end}}</section>
 ` + shellClose))
 
 func secureHeaders(w http.ResponseWriter) { publicpage.Headers(w) }
@@ -364,24 +376,45 @@ func (h *Handler) showConfirm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid link", http.StatusBadRequest)
 		return
 	}
-	// Showing the page consumes nothing; only the POST registers. A link
-	// that is still good also shows which children it could connect.
-	var child, inviting string
-	h.mu.Lock()
-	reg, exists := h.pending[sha256.Sum256([]byte(tokens[0]))]
-	h.mu.Unlock()
-	if exists && h.cfg.Now().Before(reg.expires) {
-		if inv, err := h.cfg.Store.Usable(reg.invitation); err == nil && h.cfg.Directory.ActiveGuardian(r.Context(), inv.Guardian, inv.Tenant) {
+	h.confirm(w, r.Context(), http.StatusOK, tokens[0], "")
+}
+
+// confirm renders the last step. Showing the page consumes nothing; only the
+// POST registers. A link that is still good also shows the address and which
+// children it could connect.
+func (h *Handler) confirm(w http.ResponseWriter, ctx context.Context, status int, token, problem string) {
+	var email, child, inviting string
+	if reg, ok := h.peek(token); ok {
+		email = reg.email
+		if inv, err := h.cfg.Store.Usable(reg.invitation); err == nil && h.cfg.Directory.ActiveGuardian(ctx, inv.Guardian, inv.Tenant) {
 			if inviting = h.inviting(inv); inviting != "" {
 				child = reg.child
 			}
 		}
 	}
+	w.WriteHeader(status)
 	_ = confirmPage.Execute(w, struct {
-		Title, Token, Child, Inviting string
-		ParentsChat                   bool
-		CSS                           template.CSS
-	}{"Familie anlegen", tokens[0], child, inviting, h.cfg.ParentsChat, h.css})
+		Title, Token, Child, Inviting, Email, Error string
+		ParentsChat                                 bool
+		Min, Max                                    int
+		CSS                                         template.CSS
+	}{"Familie anlegen", token, child, inviting, email, problem, h.cfg.ParentsChat, guardianpassword.MinLength, guardianpassword.MaxLength, h.css})
+}
+
+// peek returns the registration a token stands for without spending it.
+func (h *Handler) peek(token string) (registration, bool) {
+	h.mu.Lock()
+	reg, exists := h.pending[sha256.Sum256([]byte(token))]
+	h.mu.Unlock()
+	return reg, exists && h.cfg.Now().Before(reg.expires)
+}
+
+// passwordProblems explains why a password is refused, in the words of the page.
+var passwordProblems = map[error]string{
+	guardianpassword.ErrTooShort:  "Das Passwort ist zu kurz. Es braucht mindestens " + strconv.Itoa(guardianpassword.MinLength) + " Zeichen.",
+	guardianpassword.ErrTooLong:   "Das Passwort ist zu lang. Es darf höchstens " + strconv.Itoa(guardianpassword.MaxLength) + " Zeichen haben.",
+	guardianpassword.ErrLikeEmail: "Deine E-Mail-Adresse eignet sich nicht als Passwort.",
+	guardianpassword.ErrInvalid:   "Das Passwort enthält Zeichen, die nicht erlaubt sind, zum Beispiel einen Zeilenumbruch.",
 }
 
 func newID(prefix string) (string, error) {
@@ -394,7 +427,12 @@ func newID(prefix string) (string, error) {
 
 func (h *Handler) finish(w http.ResponseWriter, r *http.Request) {
 	secureHeaders(w)
-	form, ok := posted(w, r, "token")
+	// A form of another site must not register and sign in this browser.
+	if !sameorigin.Request(r) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	form, ok := posted(w, r, "token", "password", "password_repeat")
 	if !ok {
 		return
 	}
@@ -409,6 +447,28 @@ func (h *Handler) finish(w http.ResponseWriter, r *http.Request) {
 		h.invalidLink(w)
 		return
 	}
+	// The password is checked before the link is spent, so a typo costs
+	// nothing but another try.
+	pending, ok := h.peek(token)
+	if !ok {
+		h.invalidLink(w)
+		return
+	}
+	password := form.Get("password")
+	if password != form.Get("password_repeat") {
+		h.confirm(w, r.Context(), http.StatusBadRequest, token, "Die beiden Passwörter stimmen nicht überein.")
+		return
+	}
+	if err := guardianpassword.Check(password, pending.email); err != nil {
+		h.confirm(w, r.Context(), http.StatusBadRequest, token, passwordProblems[err])
+		return
+	}
+	hash, err := guardianpassword.Hash(r.Context(), password)
+	if err != nil {
+		h.message(w, http.StatusServiceUnavailable, "Nicht möglich", "Die Familie konnte gerade nicht angelegt werden.",
+			"Es wurde nichts gespeichert. Öffne den Link in einer Minute noch einmal.")
+		return
+	}
 	key := sha256.Sum256([]byte(token))
 	h.mu.Lock()
 	reg, exists := h.pending[key]
@@ -419,7 +479,7 @@ func (h *Handler) finish(w http.ResponseWriter, r *http.Request) {
 		h.invalidLink(w)
 		return
 	}
-	guardianID, tenantID, connected, status := h.register(r.Context(), reg, connect)
+	guardianID, tenantID, connected, status := h.register(r.Context(), reg, connect, hash)
 	switch status {
 	case http.StatusOK:
 	case http.StatusForbidden:
@@ -453,7 +513,7 @@ const (
 // With connect the new guardian agreed to the contact the invitation offers.
 // The children are connected last: a failure there leaves a complete family,
 // which can still connect with a contact code.
-func (h *Handler) register(ctx context.Context, reg registration, connect bool) (guardianID, tenantID, outcome string, status int) {
+func (h *Handler) register(ctx context.Context, reg registration, connect bool, passwordHash string) (guardianID, tenantID, outcome string, status int) {
 	h.complete.Lock()
 	defer h.complete.Unlock()
 	inv, err := h.cfg.Store.Usable(reg.invitation)
@@ -482,7 +542,7 @@ func (h *Handler) register(ctx context.Context, reg registration, connect bool) 
 		h.reopen(inv.ID, tenantID)
 		return "", "", notAsked, http.StatusServiceUnavailable
 	}
-	if err := h.cfg.Directory.Register(reg.email, guardianID, tenantID); err != nil {
+	if err := h.cfg.Directory.Register(reg.email, guardianID, tenantID, passwordHash); err != nil {
 		if err := h.cfg.Families.DiscardFamily(tenantID, guardianID, childID); err != nil {
 			log.Printf("registration: a family without an identity could not be discarded")
 		}

@@ -43,8 +43,8 @@ The last family of an installation cannot be deleted; the page says so.
 | the reports the child filed | the same for every child |
 | its look | the looks of all children and guardians |
 | its mention in invitations (they still register a family, without the offer to connect) | open invitations (their links stop working) and the record that the family joined |
-| | the guardians' identities: no sign-in link is sent any more, and the addresses can register again with a new invitation |
-| | all sessions of the guardians, remembered ones included, and unused sign-in links |
+| | the guardians' identities with their password hashes: neither password nor password link signs in any more, and the addresses can register again with a new invitation |
+| | all sessions of the guardians, remembered ones included, and unused password links |
 | | the guardians' emergency locks |
 | | the [names](guardian-names.md) the guardians chose |
 

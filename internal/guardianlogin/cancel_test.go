@@ -13,6 +13,16 @@ func (m manyGuardians) LookupGuardian(_ context.Context, email string) (Principa
 	return m[email], nil
 }
 
+func (m manyGuardians) SetPassword(guardianID, tenantID, hash string) error {
+	for email, p := range m {
+		if p.GuardianID == guardianID && p.TenantID == tenantID {
+			p.PasswordHash = hash
+			m[email] = p
+		}
+	}
+	return nil
+}
+
 func TestCancelInvalidatesUnusedLinksOfExactlyThatGuardian(t *testing.T) {
 	now := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	dir := manyGuardians{
@@ -21,7 +31,7 @@ func TestCancelInvalidatesUnusedLinksOfExactlyThatGuardian(t *testing.T) {
 		"a2@example.org": {GuardianID: "g-a", TenantID: "t-2", Email: "a2@example.org", Active: true},
 	}
 	mail, sessions := &sender{}, &sessionIssuer{}
-	h, err := New(Config{Origin: "https://yapuno.example.org", Directory: dir, Sender: mail, Sessions: sessions, Now: func() time.Time { return now }})
+	h, err := New(Config{Origin: "https://yapuno.example.org", Directory: dir, Sender: mail, Sessions: sessions, Now: func() time.Time { return now }, Passwords: dir, EndSessions: sessions})
 	if err != nil {
 		t.Fatal(err)
 	}

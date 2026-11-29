@@ -64,9 +64,10 @@ func TestBrowserLoginAndFamilyWithLiveRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	token := uri.Query().Get("token")
-	form = url.Values{"token": {token}}
+	form = url.Values{"token": {token}, "password": {"ein gültiges Passwort"}, "password_repeat": {"ein gültiges Passwort"}}
 	r = httptest.NewRequest(http.MethodPost, "https://app.example.org/login/verify", strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Origin", "https://app.example.org")
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
 	if w.Code != http.StatusSeeOther {
