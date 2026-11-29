@@ -19,7 +19,7 @@ The play and games files are needed together and require pairing and contacts; t
 ## Flow
 
 1. Chess is allowed by default (opt-out). A guardian can switch it off, and on again, for their own child under **Spiele von …** on the family overview; switched off for either child, the two cannot play each other, and practice and family games stop for that child too.
-2. On the child's home page a knight appears next to each contact the child may play with, marked **Einladung** or **Du bist am Zug** when something is waiting.
+2. On the child's home page a knight appears next to each contact the child may play with, marked **Einladung** or **Du bist am Zug** when something is waiting. The chat with that contact, and the chat of a guardian with their own child (on both sides), shows a **♞ Schach** button in its header while the two may play.
 3. The child chooses a mode (correspondence, or live with 5, 10 or 20 minutes plus an increment) and invites. The server chooses colours at random.
 4. The other child accepts or declines. Moves are made by tapping a piece and then one of the highlighted target squares, or by typing a move such as `e2e4`. A pawn reaching the last rank asks for the piece.
 5. Draw offers, resigning (behind a confirmation) and aborting before both first moves are available. The page reloads when the other child acts; in a live game it checks every second while the opponent is to move.

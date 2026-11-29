@@ -80,3 +80,16 @@ func TestHelpersProduceWhatTheScriptExpects(t *testing.T) {
 		t.Fatal("script missing or not path-agnostic")
 	}
 }
+
+func TestChessLinkOnlyWhenGiven(t *testing.T) {
+	for _, href := range []string{"", "/child/play/abc"} {
+		w := httptest.NewRecorder()
+		if err := Render(w, 200, Page{Peer: "Bea", PlayHref: href, PlayLabel: "Schach mit Bea", Path: "/child/chat/x", Assets: "/child", Home: "/child"}); err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Contains(w.Body.String(), `href="/child/play/abc" aria-label="Schach mit Bea"`)
+		if got != (href != "") || (href == "" && strings.Contains(w.Body.String(), "Schach")) {
+			t.Errorf("href %q: link shown %v", href, got)
+		}
+	}
+}

@@ -58,7 +58,7 @@ const pageCSS = `body{margin:0}
 
 var page = template.Must(template.New("chat").Parse(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>Yapuno – {{.Peer}}</title><style>{{.CSS}}</style></head><body>
 <main class="yp-chat" id="yp-chat" data-yp-skin="{{.Skin}}" data-conversation="{{.Conversation}}" data-csrf="{{.CSRF}}" data-last-seq="{{.LastSeq}}" data-base="{{.Path}}/messages" data-home="{{.Home}}">
-<header class="yp-head"><a class="yp-back" href="{{.Home}}" aria-label="{{.HomeLabel}}">←</a>{{.PeerFigure}}<div><h1>{{.Peer}}</h1><p>{{.Subtitle}}</p></div>{{if .SafetyHref}}<a class="yp-help" href="{{.SafetyHref}}" aria-label="{{.SafetyLabel}}">{{.SafetyText}}</a>{{end}}</header>
+<header class="yp-head"><a class="yp-back" href="{{.Home}}" aria-label="{{.HomeLabel}}">←</a>{{.PeerFigure}}<div><h1>{{.Peer}}</h1><p>{{.Subtitle}}</p></div>{{if .PlayHref}}<a class="yp-help" href="{{.PlayHref}}" aria-label="{{.PlayLabel}}"><span aria-hidden="true">♞&#xFE0E;</span>&nbsp;Schach</a>{{end}}{{if .SafetyHref}}<a class="yp-help" href="{{.SafetyHref}}" aria-label="{{.SafetyLabel}}">{{.SafetyText}}</a>{{end}}</header>
 <p class="yp-banner" id="yp-banner" role="{{if .Alert}}alert{{else}}status{{end}}"{{if not .Alert}} hidden{{end}}>{{.Alert}}</p>
 <ol class="yp-list" id="yp-messages" aria-label="Nachrichten">{{range .Messages}}<li class="yp-msg {{if .Mine}}yp-mine{{else}}yp-theirs{{end}}" data-seq="{{.Seq}}"><p class="yp-text">{{.Body}}</p><p class="yp-meta">{{if .Mine}}Gesendet · {{end}}<time datetime="{{.ISO}}">{{.Clock}}</time></p></li>{{else}}<li class="yp-empty">Noch keine Nachrichten. Schreib die erste!</li>{{end}}</ol>
 <form class="yp-compose" id="yp-compose" method="post" action="{{.Path}}/send"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="client_id" value="{{.ClientID}}"><label class="yp-sr" for="yp-body">Nachricht an {{.Peer}}</label><textarea id="yp-body" name="body" rows="1" required maxlength="1000" autocomplete="off" enterkeyhint="send" placeholder="Nachricht schreiben">{{.Draft}}</textarea><button class="yp-send" type="submit">Senden</button></form>
@@ -100,8 +100,11 @@ type Page struct {
 	Conversation, CSRF, ClientID, Alert, Draft string
 	// SafetyHref adds a link to block or report; empty means none.
 	SafetyHref, SafetyLabel, SafetyText string
-	LastSeq                             uint64
-	Messages                            []Message
+	// PlayHref adds a link to chess with the other participant; empty means
+	// none. Callers set it only while the two may play right now.
+	PlayHref, PlayLabel string
+	LastSeq             uint64
+	Messages            []Message
 }
 
 // Render writes the page. It writes nothing when it returns an error.

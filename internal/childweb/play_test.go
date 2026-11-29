@@ -14,6 +14,7 @@ import (
 	"github.com/pblumer/yapuno/internal/childsession"
 	"github.com/pblumer/yapuno/internal/devicepairing/pairingtest"
 	"github.com/pblumer/yapuno/internal/games"
+	"github.com/pblumer/yapuno/internal/messages"
 	"github.com/pblumer/yapuno/internal/play"
 	"github.com/pblumer/yapuno/internal/practice"
 )
@@ -428,5 +429,39 @@ func TestPracticeRoutes(t *testing.T) {
 	}
 	if strings.Contains(pw.get("/child", pw.alex).Body.String(), "/child/practice") {
 		t.Error("link after disabling")
+	}
+}
+
+func TestChatLinksToChessOnlyWhileAllowed(t *testing.T) {
+	pw := newPlayWorld(t)
+	chats, err := messages.Open(filepath.Join(t.TempDir(), "messages.log"), pw.contacts, pw.pairing, pw.families, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = chats.Close() })
+	if pw.handler, err = New(pw.sessions, pw.families, Options{Contacts: pw.contacts, Games: pw.store, Messages: chats}); err != nil {
+		t.Fatal(err)
+	}
+	link := `href="/child/play/` + pw.ab + `" aria-label="Schach mit Bea"`
+	if body := pw.get("/child/chat/"+pw.ab, pw.alex).Body.String(); !strings.Contains(body, link) {
+		t.Fatalf("no chess link in the chat: %s", body)
+	}
+	if err := pw.settings.SetEnabled("guardian-b", "tenant-b", "child-b", play.GameChess, false); err != nil {
+		t.Fatal(err)
+	}
+	if body := pw.get("/child/chat/"+pw.ab, pw.alex).Body.String(); strings.Contains(body, "/child/play/") {
+		t.Fatal("chess link although Bea may not play")
+	}
+	// Without games the chat has no link at all.
+	plain, err := New(pw.sessions, pw.families, Options{Contacts: pw.contacts, Messages: chats})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, origin+"/child/chat/"+pw.ab, nil)
+	r.AddCookie(pw.alex)
+	plain.ServeHTTP(rec, r)
+	if strings.Contains(rec.Body.String(), "Schach") {
+		t.Fatal("chess link without games")
 	}
 }
