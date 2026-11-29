@@ -35,17 +35,22 @@ type enabled struct {
 }
 
 type settingsFile struct {
-	Enabled []enabled `json:"enabled"`
+	// Disabled lists the games a guardian switched off for a child.
+	Disabled []enabled `json:"disabled"`
+	// Enabled is what files held while games were opt-in. Every game is on
+	// now unless switched off, so these rows are read, ignored and dropped
+	// at the next write.
+	Enabled []enabled `json:"enabled,omitempty"`
 }
 
-// Settings records which games the guardians of a child allow for that
-// child. Every game is off until a guardian switches it on. It is
-// single-writer per file.
+// Settings records which games the guardians of a child switched off for
+// that child. Every known game is allowed until a guardian switches it off.
+// It is single-writer per file.
 type Settings struct {
 	mu       sync.Mutex
 	path     string
 	families Families
-	on       map[enabled]bool
+	off      map[enabled]bool
 }
 
 const maxSettingsFile = 4 << 20
@@ -56,7 +61,7 @@ func OpenSettings(path string, families Families) (*Settings, error) {
 	if path == "" || families == nil {
 		return nil, ErrInvalidPolicy
 	}
-	s := &Settings{path: path, families: families, on: map[enabled]bool{}}
+	s := &Settings{path: path, families: families, off: map[enabled]bool{}}
 	stat, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
@@ -77,11 +82,11 @@ func OpenSettings(path string, families Families) (*Settings, error) {
 	if err := dec.Decode(&f); err != nil {
 		return nil, fmt.Errorf("%w: decode play settings", ErrInvalidPolicy)
 	}
-	for _, e := range f.Enabled {
-		if e.TenantID == "" || e.ChildID == "" || !knownGames[e.Game] || s.on[e] {
+	for _, e := range f.Disabled {
+		if e.TenantID == "" || e.ChildID == "" || !knownGames[e.Game] || s.off[e] {
 			return nil, fmt.Errorf("%w: play settings record", ErrInvalidPolicy)
 		}
-		s.on[e] = true
+		s.off[e] = true
 	}
 	return s, nil
 }
@@ -90,7 +95,7 @@ func OpenSettings(path string, families Families) (*Settings, error) {
 func (s *Settings) Enabled(tenantID, childID, game string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.on[enabled{tenantID, childID, game}]
+	return knownGames[game] && !s.off[enabled{tenantID, childID, game}]
 }
 
 // SetEnabled switches a game on or off for one child. The guardian must
@@ -106,17 +111,17 @@ func (s *Settings) SetEnabled(guardianID, tenantID, childID, game string, on boo
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := enabled{tenantID, childID, game}
-	if s.on[key] == on {
+	if s.off[key] != on {
 		return nil
 	}
-	next := make(map[enabled]bool, len(s.on)+1)
-	for k := range s.on {
+	next := make(map[enabled]bool, len(s.off)+1)
+	for k := range s.off {
 		next[k] = true
 	}
 	if on {
-		next[key] = true
-	} else {
 		delete(next, key)
+	} else {
+		next[key] = true
 	}
 	return s.commit(next)
 }
@@ -133,7 +138,8 @@ func (s *Settings) mayChange(guardianID, tenantID, childID string) bool {
 	return false
 }
 
-// PurgeChild removes every setting of one child. It is a trusted call for
+// PurgeChild removes every setting of one child; its games count as
+// allowed again, which matters only if the profile is not deleted. It is a trusted call for
 // the deletion of a child profile.
 func (s *Settings) PurgeChild(tenantID, childID string) error {
 	if tenantID == "" || childID == "" {
@@ -154,12 +160,12 @@ func (s *Settings) purge(match func(enabled) bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := map[enabled]bool{}
-	for k := range s.on {
+	for k := range s.off {
 		if !match(k) {
 			next[k] = true
 		}
 	}
-	if len(next) == len(s.on) {
+	if len(next) == len(s.off) {
 		return nil
 	}
 	return s.commit(next)
@@ -167,12 +173,12 @@ func (s *Settings) purge(match func(enabled) bool) error {
 
 // commit replaces the file atomically and only then the in-memory state.
 func (s *Settings) commit(next map[enabled]bool) error {
-	f := settingsFile{Enabled: make([]enabled, 0, len(next))}
+	f := settingsFile{Disabled: make([]enabled, 0, len(next))}
 	for k := range next {
-		f.Enabled = append(f.Enabled, k)
+		f.Disabled = append(f.Disabled, k)
 	}
-	sort.Slice(f.Enabled, func(i, j int) bool {
-		a, b := f.Enabled[i], f.Enabled[j]
+	sort.Slice(f.Disabled, func(i, j int) bool {
+		a, b := f.Disabled[i], f.Disabled[j]
 		return a.TenantID+"\x00"+a.ChildID+"\x00"+a.Game < b.TenantID+"\x00"+b.ChildID+"\x00"+b.Game
 	})
 	data, err := json.Marshal(f)
@@ -207,6 +213,6 @@ func (s *Settings) commit(next map[enabled]bool) error {
 		_ = d.Sync()
 		d.Close()
 	}
-	s.on = next
+	s.off = next
 	return nil
 }

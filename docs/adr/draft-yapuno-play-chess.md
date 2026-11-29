@@ -40,15 +40,16 @@ The existing building blocks fit a turn-based game closely: tenant-qualified con
 3. **Client-reported clock.** Rejected.
 
 ### Guardian control
-1. **Each child's own guardians enable chess for their child; both children of a game must be enabled** (proposed). Off by default.
-2. **Chess allowed for every approved contact.** Simpler, but a guardian who approved a chat contact did not approve games, and issue #19 requires per-child enablement.
+1. **Opt-in:** each child's own guardians switch chess on for their child; off by default. This was the first proposal. Strongest argument: a guardian who approved a chat contact did not approve games, and nothing new reaches a child without a decision.
+2. **Opt-out (proposed, at the product owner's request):** chess is allowed for every child until one of its guardians switches it off; both children of a game must still be allowed. Arguments: the contact is already approved by both families, a game carries no free text, invitations and draw offers are rate-limited, a child can block a contact, and opt-in left the feature unused unless both families found a setting. Accepted cost: a guardian learns of games from the family page or from the child, not by deciding first; games and their notifications reach children of families who never looked at the setting.
+3. **Chess allowed for every approved contact without any switch.** Rejected: guardians must be able to stop games per child.
 
 ## Proposed decision outcome
-Chosen options (if approved): **own rules engine, polling, clock from server timestamps, per-child guardian enablement**.
+Chosen options (if approved): **own rules engine, polling, clock from server timestamps, per-child guardian switch, on by default (opt-out)**.
 
 ### Who may play
-- A game belongs to exactly one contact (relationship id) and to its two children. A new `authz.CanPlayGame` predicate requires everything `authz.CanSendMessage` requires (both profiles exist, device approved, contact active and mutually approved, not blocked) **and** that the guardians of each child have enabled chess for that child.
-- Enabling requires a guardian whose current grant for the child includes contact approval, since a game is a form of contact. Any such guardian may switch it on or off; the most recent decision applies. Switching off, blocking, removing the contact, locking the device or removing a profile stops invitations, moves and reads on the next request.
+- A game belongs to exactly one contact (relationship id) and to its two children. A new `authz.CanPlayGame` predicate requires everything `authz.CanSendMessage` requires (both profiles exist, device approved, contact active and mutually approved, not blocked) **and** that chess has not been switched off for either child by its own guardians.
+- Switching requires a guardian whose current grant for the child includes contact approval, since a game is a form of contact. Any such guardian may switch it off or on again; the most recent decision applies. Only the decision to switch off is stored; files written while games were opt-in list children for whom chess was switched on, and those rows are dropped at the next write. Switching off, blocking, removing the contact, locking the device or removing a profile stops invitations, moves and reads on the next request.
 - Unknown games, games of other children and games whose contact no longer allows play all get the same "not allowed" answer.
 - There is at most **one unfinished game per contact** (invited or running). This bounds what one child can send to another without a rate limit of its own.
 - Children who share a family have no contact and cannot play each other in this slice.
@@ -91,7 +92,7 @@ Chosen options (if approved): **own rules engine, polling, clock from server tim
 
 ### Practice against the computer
 - A child may play against a computer opponent at three levels (easy: one half-move with deliberate randomness; medium: two half-moves; hard: three half-moves plus captures), choose white, black or random, take back the last own move and ask for tips without limit. There is no clock.
-- Practice involves no other child, so it needs no contact. It requires an authenticated child session on an approved device and that a guardian has allowed chess for that child; switching chess off stops practice too.
+- Practice involves no other child, so it needs no contact. It requires an authenticated child session on an approved device and that chess is not switched off for that child; switching chess off stops practice too.
 - One practice game per child is kept in a separate private file, replaced when a new one starts and deleted with the child's profile. A move is acknowledged only after the child's move and the computer's reply are written and synced together.
 - The search is bounded by a node limit, and a child may make at most 30 practice moves or tip requests per minute, so a scripted client cannot keep the server busy.
 

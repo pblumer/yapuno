@@ -19,8 +19,9 @@ type GameSettings interface {
 	SetEnabled(guardianID, tenantID, childID, game string, on bool) error
 }
 
-// NewGamePages serves "Spiele": a guardian allows or forbids chess for one
-// of their children. Guardian and tenant come from the session; the child is
+// NewGamePages serves "Spiele": a guardian switches chess off, or on again,
+// for one of their children. Chess is allowed until a guardian switches it
+// off. Guardian and tenant come from the session; the child is
 // named by the request and authorized by the store. looks may be nil.
 func NewGamePages(auth Authenticator, settings GameSettings, families FamilyStore, looks AppearanceStore) (http.Handler, error) {
 	if auth == nil || settings == nil || families == nil {
@@ -55,8 +56,9 @@ var gamePage = template.Must(template.New("games").Parse(`<!doctype html><html l
 <form method="post" action="/family/games"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="child_id" value="{{.Child}}"><input type="hidden" name="game" value="chess">{{if .Chess}}<input type="hidden" name="enabled" value="no"><button class="yp-secondary" type="submit">Schach nicht mehr erlauben</button>{{else}}<input type="hidden" name="enabled" value="yes"><button type="submit">Schach erlauben</button>{{end}}</form>
 </section>
 <section aria-labelledby="yp-what"><h2 id="yp-what">Was das bedeutet</h2><ul class="yp-facts">
+<li>Schach ist für jedes Kind erlaubt, bis du es ausschaltest. Du kannst es jederzeit wieder einschalten.</li>
 <li>{{.Name}} kann nur mit Kindern aus der eigenen Crew spielen, also mit Kindern, denen beide Familien zugestimmt haben. Fremde gibt es im Spiel nicht.</li>
-<li>Eine Partie ist nur möglich, wenn auch die Eltern des anderen Kindes Schach erlaubt haben.</li>
+<li>Eine Partie ist nur möglich, solange auch die Eltern des anderen Kindes Schach nicht ausgeschaltet haben.</li>
 <li>Gespielt wird als Fernschach (jeder zieht, wann es passt) oder live mit Schachuhr.</li>
 <li>Im Spiel gibt es keinen Chat und keine Texte, nur Züge, Remis-Angebote und Aufgeben.</li>
 <li>Wer einlädt, kann «Mit Tipps» wählen: Dann darf jedes Kind drei Tipps pro Partie nehmen, und beide sehen, wer wie viele genutzt hat.</li>

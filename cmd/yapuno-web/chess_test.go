@@ -147,14 +147,7 @@ func TestChessEndToEndWithGuardianSwitchAndPurge(t *testing.T) {
 	alex, bea := signIn("guardian-a", "tenant-a", "child-a"), signIn("guardian-b", "tenant-b", "child-b")
 	ga, gb := guardianCookie("guardian-a", "tenant-a"), guardianCookie("guardian-b", "tenant-b")
 
-	// Off by default: no link for the child, the page sends it home.
-	if strings.Contains(do(http.MethodGet, "/child", alex, nil, nil).Body.String(), "/child/play/") {
-		t.Fatal("chess offered before guardians allowed it")
-	}
-	if w := do(http.MethodGet, "/child/play/"+link, alex, nil, nil); w.Code != http.StatusSeeOther {
-		t.Fatalf("page before enabling: %d", w.Code)
-	}
-	// Each family's guardian allows chess on the family page.
+	// Each family's guardian may switch chess off on the family page.
 	allow := func(cookie *http.Cookie, child, value string) {
 		page := do(http.MethodGet, "/family/games?child_id="+child, cookie, nil, nil)
 		m := csrfField.FindStringSubmatch(page.Body.String())
@@ -172,9 +165,17 @@ func TestChessEndToEndWithGuardianSwitchAndPurge(t *testing.T) {
 	if w := do(http.MethodGet, "/family/games?child_id=child-b", ga, nil, nil); w.Code != http.StatusForbidden {
 		t.Fatalf("guardian A opened Bea's games: %d", w.Code)
 	}
-	allow(ga, "child-a", "yes")
+	// On by default: the child sees chess with its contact.
+	if !strings.Contains(do(http.MethodGet, "/child", alex, nil, nil).Body.String(), "/child/play/"+link) {
+		t.Fatal("chess not offered by default")
+	}
+	// Bea's guardian switches it off: Alex can no longer play Bea either.
+	allow(gb, "child-b", "no")
 	if strings.Contains(do(http.MethodGet, "/child", alex, nil, nil).Body.String(), "/child/play/") {
-		t.Fatal("chess offered while only one family allowed it")
+		t.Fatal("chess offered although the other family switched it off")
+	}
+	if w := do(http.MethodGet, "/child/play/"+link, alex, nil, nil); w.Code != http.StatusSeeOther {
+		t.Fatalf("page after switching off: %d", w.Code)
 	}
 	allow(gb, "child-b", "yes")
 

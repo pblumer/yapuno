@@ -50,26 +50,27 @@ func TestGamePagesToggleChessForOwnChild(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/family/games?child_id=child-a", nil))
 	body := w.Body.String()
-	if w.Code != http.StatusOK || !strings.Contains(body, "Spiele von Alex") || !strings.Contains(body, "Nicht erlaubt") || !strings.Contains(body, `value="yes"`) {
+	if w.Code != http.StatusOK || !strings.Contains(body, "Spiele von Alex") || !strings.Contains(body, ">Erlaubt<") || !strings.Contains(body, `value="no"`) ||
+		!strings.Contains(body, "erlaubt, bis du es ausschaltest") {
 		t.Fatalf("view: %d %s", w.Code, body)
 	}
 	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") || strings.Contains(csp, "script-src") {
 		t.Fatalf("CSP: %s", csp)
 	}
-	w = gamePost(h, allowChess("child-a", "yes"))
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/family/games?child_id=child-a&done=on" {
-		t.Fatalf("enable: %d %s", w.Code, w.Header().Get("Location"))
+	w = gamePost(h, allowChess("child-a", "no"))
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/family/games?child_id=child-a&done=off" {
+		t.Fatalf("switch off: %d %s", w.Code, w.Header().Get("Location"))
 	}
-	if !settings.Enabled("tenant-a", "child-a", play.GameChess) {
-		t.Fatal("not enabled")
+	if settings.Enabled("tenant-a", "child-a", play.GameChess) {
+		t.Fatal("still allowed")
 	}
 	w = httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/family/games?child_id=child-a&done=on", nil))
-	if body := w.Body.String(); !strings.Contains(body, "Schach ist jetzt erlaubt.") || !strings.Contains(body, `value="no"`) {
-		t.Fatalf("after enable: %s", body)
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/family/games?child_id=child-a&done=off", nil))
+	if body := w.Body.String(); !strings.Contains(body, "Schach ist jetzt nicht mehr erlaubt.") || !strings.Contains(body, `value="yes"`) || !strings.Contains(body, "Nicht erlaubt") {
+		t.Fatalf("after switching off: %s", body)
 	}
-	if w := gamePost(h, allowChess("child-a", "no")); w.Code != http.StatusSeeOther || settings.Enabled("tenant-a", "child-a", play.GameChess) {
-		t.Fatalf("disable: %d", w.Code)
+	if w := gamePost(h, allowChess("child-a", "yes")); w.Code != http.StatusSeeOther || !settings.Enabled("tenant-a", "child-a", play.GameChess) {
+		t.Fatalf("switch on again: %d", w.Code)
 	}
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/family/games?child_id=child-a&done=%3Cscript%3E", nil))
@@ -84,21 +85,22 @@ func TestGamePagesRefuse(t *testing.T) {
 		form url.Values
 		want int
 	}{
-		"child of another family": {allowChess("child-b", "yes"), http.StatusForbidden},
-		"unknown child":           {allowChess("nobody", "yes"), http.StatusForbidden},
-		"wrong CSRF token":        {func() url.Values { f := allowChess("child-a", "yes"); f.Set("csrf_token", "x"); return f }(), http.StatusForbidden},
-		"missing CSRF token":      {func() url.Values { f := allowChess("child-a", "yes"); f.Del("csrf_token"); return f }(), http.StatusBadRequest},
-		"unknown game":            {func() url.Values { f := allowChess("child-a", "yes"); f.Set("game", "poker"); return f }(), http.StatusBadRequest},
+		"child of another family": {allowChess("child-b", "no"), http.StatusForbidden},
+		"no contact authority":    {allowChess("child-d", "no"), http.StatusForbidden},
+		"unknown child":           {allowChess("nobody", "no"), http.StatusForbidden},
+		"wrong CSRF token":        {func() url.Values { f := allowChess("child-a", "no"); f.Set("csrf_token", "x"); return f }(), http.StatusForbidden},
+		"missing CSRF token":      {func() url.Values { f := allowChess("child-a", "no"); f.Del("csrf_token"); return f }(), http.StatusBadRequest},
+		"unknown game":            {func() url.Values { f := allowChess("child-a", "no"); f.Set("game", "poker"); return f }(), http.StatusBadRequest},
 		"ambiguous choice":        {func() url.Values { f := allowChess("child-a", "yes"); f.Add("enabled", "no"); return f }(), http.StatusBadRequest},
 		"other value":             {allowChess("child-a", "true"), http.StatusBadRequest},
-		"malformed child id":      {allowChess("a<b", "yes"), http.StatusBadRequest},
+		"malformed child id":      {allowChess("a<b", "no"), http.StatusBadRequest},
 	}
 	for name, c := range cases {
 		if w := gamePost(h, c.form); w.Code != c.want {
 			t.Errorf("%s: %d, want %d", name, w.Code, c.want)
 		}
 	}
-	if settings.Enabled("tenant-a", "child-a", play.GameChess) || settings.Enabled("tenant-b", "child-b", play.GameChess) {
+	if !settings.Enabled("tenant-a", "child-a", play.GameChess) || !settings.Enabled("tenant-b", "child-b", play.GameChess) || !settings.Enabled("tenant-a", "child-d", play.GameChess) {
 		t.Fatal("a refused request changed a setting")
 	}
 	r := httptest.NewRequest(http.MethodPost, "/family/games", strings.NewReader(allowChess("child-a", "yes").Encode()))
