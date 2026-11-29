@@ -15,6 +15,7 @@ import (
 	"github.com/pblumer/yapuno/internal/chatpage"
 	"github.com/pblumer/yapuno/internal/childsession"
 	"github.com/pblumer/yapuno/internal/contacts"
+	"github.com/pblumer/yapuno/internal/games"
 	"github.com/pblumer/yapuno/internal/messages"
 	"github.com/pblumer/yapuno/internal/sameorigin"
 )
@@ -76,8 +77,14 @@ func (h *handler) renderChat(w http.ResponseWriter, r *http.Request, s childsess
 	if guardian, ok := h.familyThread(s, conversationID); ok {
 		// The child's own guardian: nothing to approve, block or report here.
 		view = chatpage.Page{Peer: guardian.Name, Subtitle: "Nur du und dein Elternteil", PeerFigure: h.guardianFigure(guardian.Guardian)}
+		if guardian.Guardian.Kind == appearance.KindGuardian && guardian.Guardian.TenantID == s.TenantID {
+			h.offerPlay(&view, s, games.FamilyScope(s.TenantID, guardian.Guardian.ID, s.ChildID))
+		}
 	} else if name, ok := h.peerName(s, conversationID); ok {
 		view.Peer, view.PeerFigure = name, h.peerFigure(self, conversationID)
+		// A conversation between children is their contact: the same id is
+		// the scope of their games.
+		h.offerPlay(&view, s, conversationID)
 	} else {
 		http.Redirect(w, r, "/child", http.StatusSeeOther)
 		return
@@ -299,4 +306,16 @@ func (h *handler) historyJSON(w http.ResponseWriter, r *http.Request) {
 		out = append(out, chatpage.NewWireMessage(m.Seq, m.From == self, m.Body, m.At))
 	}
 	chatpage.WriteJSON(w, http.StatusOK, map[string][]chatpage.WireMessage{"messages": out})
+}
+
+// offerPlay links the chat to chess with the same person while the two may
+// play right now; the chess page and every action authorize again.
+func (h *handler) offerPlay(view *chatpage.Page, s childsession.Session, scope string) {
+	if h.opt.Games == nil {
+		return
+	}
+	if _, _, err := h.opt.Games.Latest(gamePrincipal(s), scope); err != nil {
+		return
+	}
+	view.PlayHref, view.PlayLabel = "/child/play/"+scope, "Schach mit "+view.Peer
 }

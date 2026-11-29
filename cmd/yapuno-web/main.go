@@ -693,7 +693,11 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 		if notifier != nil {
 			guardianChat = notifyingGuardianChat{Store: opt.guardianChat, notify: notifier.Notify}
 		}
-		chatRoutes, err := familyweb.NewChatPagesWithNames(auth, guardianChat, store, chosenNames, looks)
+		var chatGames familyweb.FamilyGames
+		if familyOptions.FamilyGames != nil {
+			chatGames = opt.games
+		}
+		chatRoutes, err := familyweb.NewChatPagesWithGames(auth, guardianChat, store, chosenNames, looks, chatGames)
 		if err != nil {
 			return nil, err
 		}
