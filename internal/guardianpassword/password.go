@@ -21,9 +21,10 @@ import (
 )
 
 // Password rules. Length is counted in characters, not bytes; spaces and
-// every printable character are allowed, nothing else is required.
+// every printable character are allowed, nothing else is required. The
+// minimum follows NIST SP 800-63B-4 for a password that is the only factor.
 const (
-	MinLength = 12
+	MinLength = 15
 	MaxLength = 128
 )
 

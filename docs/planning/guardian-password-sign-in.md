@@ -17,7 +17,7 @@ Nothing needs to be changed in the files. Guardians who were provisioned before,
 
 ## Rules a guardian meets
 
-- At least 12 and at most 128 characters. Spaces, umlauts and every other printable character are allowed. Nothing else is required.
+- At least 15 and at most 128 characters. Spaces, umlauts and every other printable character are allowed. Nothing else is required.
 - The e-mail address itself is not accepted.
 - A wrong password, an unknown address, a guardian without a password, and a deactivated or locked guardian all get the same answer: «E-Mail-Adresse oder Passwort stimmt nicht.»
 - After 10 wrong passwords for one address within 15 minutes, that address cannot sign in with a password until the 15 minutes are over. A new password chosen through a link ends this pause at once.

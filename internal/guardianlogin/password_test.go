@@ -204,7 +204,7 @@ func TestTheLinkLetsTheGuardianChooseAPasswordAndSignsThemIn(t *testing.T) {
 	page := get(h, "/login/verify?token="+token)
 	body := page.Body.String()
 	for _, want := range []string{"Neues Passwort festlegen", `autocomplete="username" value="parent@example.org"`, `name="password" autocomplete="new-password"`,
-		`name="password_repeat" autocomplete="new-password"`, "mindestens 12 Zeichen", "auf allen anderen Geräten abgemeldet", "Passwort speichern und anmelden", `name="remember"`} {
+		`name="password_repeat" autocomplete="new-password"`, "mindestens 15 Zeichen", "auf allen anderen Geräten abgemeldet", "Passwort speichern und anmelden", `name="remember"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -245,7 +245,7 @@ func TestAnUnsuitablePasswordIsExplainedAndTheLinkStaysUsable(t *testing.T) {
 	token := linkToken(t, h, mail)
 	for name, c := range map[string]struct{ password, repeat, want string }{
 		"different":   {"Mond hinter dem Hügel", "Mond hinter dem Huegel", "stimmen nicht überein"},
-		"too short":   {"kurz", "kurz", "mindestens 12 Zeichen"},
+		"too short":   {"kurz", "kurz", "mindestens 15 Zeichen"},
 		"too long":    {strings.Repeat("x", 129), strings.Repeat("x", 129), "höchstens 128 Zeichen"},
 		"the address": {"parent@example.org", "parent@example.org", "E-Mail-Adresse"},
 		"line break":  {"Mond hinter\ndem Hügel", "Mond hinter\ndem Hügel", "nicht erlaubt"},

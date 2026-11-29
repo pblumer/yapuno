@@ -63,7 +63,7 @@ The last step of the registration, reached through the confirmation link, asks f
 
 ### Password rules
 
-- 12 to 128 characters, counted as characters, not bytes. Spaces and every printable character are allowed. Control characters and invalid UTF-8 are not.
+- 15 to 128 characters, counted as characters, not bytes. Fifteen is what NIST SP 800-63B-4 asks for when a password is the only factor. Spaces and every printable character are allowed. Control characters and invalid UTF-8 are not.
 - No composition rules.
 - The address itself is refused as a password.
 
@@ -97,12 +97,11 @@ The last step of the registration, reached through the confirmation link, asks f
 - An attacker who knows an address can pause its password sign-in for fifteen minutes by entering wrong passwords. The guardian can still choose a new password through a link.
 - No check against lists of breached passwords. That needs a list that is kept up to date, or an external service.
 - No Unicode normalisation: a password typed with a different composition of the same letter does not match. Normalisation would need `golang.org/x/text`.
-- 12 characters is below the 15 that NIST SP 800-63B-4 asks for when a password is the only factor. It was chosen for familiarity, and is one constant to change.
+- 15 characters are more than many parents are used to. The pages suggest a sentence that is easy to remember; a password manager removes the burden.
 - No form to change the password while signed in; the link serves for that.
 - A guardian without access to their mailbox cannot recover. The operator can only change the address in `guardians.json`.
 
 **Open questions and review gates:**
-- Whether to raise the minimum length to 15.
 - Passkeys as a second factor or as a replacement.
 - A second factor before high-risk actions.
 - A breached-password check.

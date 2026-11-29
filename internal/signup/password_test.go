@@ -17,7 +17,7 @@ func TestTheLastStepAsksForAPasswordAndKeepsOnlyItsHash(t *testing.T) {
 	token := r.confirmed(t, code, "bruno@example.org", "Leo")
 	page := r.get("/join/verify?token=" + token).Body.String()
 	for _, want := range []string{`autocomplete="username" value="bruno@example.org"`, `name="password" autocomplete="new-password"`, `name="password_repeat" autocomplete="new-password"`,
-		"mindestens 12 Zeichen", "Mit E-Mail und Passwort meldest du dich danach an"} {
+		"mindestens 15 Zeichen", "Mit E-Mail und Passwort meldest du dich danach an"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("confirm page lacks %q", want)
 		}
@@ -41,7 +41,7 @@ func TestAnUnsuitablePasswordIsExplainedAndTheRegistrationLinkStaysUsable(t *tes
 	token := r.confirmed(t, code, "bruno@example.org", "Leo")
 	for name, c := range map[string]struct{ password, repeat, want string }{
 		"different":   {"Mond hinter dem Hügel", "Mond hinter dem Huegel", "stimmen nicht überein"},
-		"too short":   {"kurz", "kurz", "mindestens 12 Zeichen"},
+		"too short":   {"kurz", "kurz", "mindestens 15 Zeichen"},
 		"the address": {"bruno@example.org", "bruno@example.org", "E-Mail-Adresse"},
 	} {
 		w := r.post("/join/verify", url.Values{"token": {token}, "connect": {"yes"}, "password": {c.password}, "password_repeat": {c.repeat}})

@@ -82,8 +82,9 @@ func TestOnlyWellFormedHashesWithinLimitsAreValid(t *testing.T) {
 func TestPasswordRules(t *testing.T) {
 	email := "anna@example.org"
 	for password, want := range map[string]error{
+		"vierzehn Zeich":                       ErrTooShort,
+		"fünfzehn Zeiche":                      nil,
 		"elf Zeichen":                          ErrTooShort,
-		"zwölf Zeiche":                         nil,
 		"Grüezi mitenand":                      nil,
 		strings.Repeat("a", 129):               ErrTooLong,
 		strings.Repeat("ä", 128):               nil,
