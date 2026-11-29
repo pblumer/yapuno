@@ -527,10 +527,10 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 			return nil, err
 		}
 	}
-	loginConfig := guardianlogin.Config{Origin: origin, Directory: directory, Sender: sender, Sessions: sessions, Now: time.Now, PairingPage: opt.pairing != nil}
+	loginConfig := guardianlogin.Config{Origin: origin, Directory: directory, Passwords: directory, Sender: sender, Sessions: sessions, EndSessions: sessions, Now: time.Now, PairingPage: opt.pairing != nil}
 	inactive := opt.inactive()
 	if sessions.Remembers() {
-		// The last step of the sign-in offers to stay signed in on that device.
+		// The sign-in offers to stay signed in on that device.
 		loginConfig.Remembered = sessions
 		loginConfig.RememberDays = int(sessions.RememberedFor() / (24 * time.Hour))
 		loginConfig.SessionMinutes = int(sessions.Lifetime() / time.Minute)

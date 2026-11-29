@@ -17,15 +17,15 @@ func TestLoginPageConfirmsSignOutWithFixedTextsOnly(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	if plain := page(""); strings.Contains(plain, `role="status"`) || !strings.Contains(plain, "Anmeldelink senden") {
+	if plain := page(""); strings.Contains(plain, `role="status"`) || !strings.Contains(plain, `action="/login"`) {
 		t.Fatal("plain login page wrong")
 	}
 	one := page("?notice=signed-out")
-	if !strings.Contains(one, `role="status"`) || !strings.Contains(one, "Du bist abgemeldet.") || !strings.Contains(one, "Anmeldelink senden") {
+	if !strings.Contains(one, `role="status"`) || !strings.Contains(one, "Du bist abgemeldet.") || !strings.Contains(one, `action="/login"`) {
 		t.Fatal("sign-out not confirmed")
 	}
 	all := page("?notice=signed-out-everywhere")
-	if !strings.Contains(all, `role="status"`) || !strings.Contains(all, "überall abgemeldet") || !strings.Contains(all, "Anmeldelinks") {
+	if !strings.Contains(all, `role="status"`) || !strings.Contains(all, "überall abgemeldet") || !strings.Contains(all, "Links zum Festlegen des Passworts") {
 		t.Fatal("sign-out everywhere not confirmed")
 	}
 	for _, forged := range []string{"?notice=%3Cb%3Ehacked", "?notice=locked", "?notice=signed-out&notice=signed-out-everywhere", "?notice="} {

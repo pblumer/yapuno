@@ -12,7 +12,8 @@ a Secure/HttpOnly/SameSite=Strict `__Host-` cookie.
 export YAPUNO_GUARDIAN_SESSIONS_FILE=private/guardian-sessions.json
 ```
 
-With this file the last step of the sign-in (`/login/verify`) shows an unticked
+With this file the sign-in page (`/login`) and the page on which a guardian
+chooses a password (`/login/verify`) show an unticked
 checkbox **Auf diesem Gerät 30 Tage angemeldet bleiben**. Without the tick the
 session lasts 30 minutes as before. With it the session lasts thirty days from
 sign-in, is written to the file before the cookie is set, and survives restarts

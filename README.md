@@ -28,8 +28,8 @@ go build ./...
 go vet ./...
 ```
 
-## Guardian passwordless login (experimental)
-An invitation-only email-link flow is available as an **internal component** in `internal/guardianlogin`: expiring single-use challenges, no automatic accounts, and revalidation before issuing a guardian session. It is **not wired to a production login service**: verified guardian directory, real email sender, deployment and safety review are still required. See [draft login ADR](docs/adr/draft-guardian-passwordless-email.md).
+## Guardian sign-in with e-mail and password (experimental)
+Guardians sign in with their e-mail address and a password. A one-time link sent by e-mail serves only to choose a password, the first time and whenever it is forgotten. Passwords are stored as Argon2id hashes (`golang.org/x/crypto/argon2`). Wrong passwords, unknown addresses and guardians without a password get the same answer, and ten wrong passwords pause one address for fifteen minutes. A new password signs the guardian out everywhere else. Guardians provisioned before have no password yet and choose one with **Passwort vergessen oder noch keines?**. There are no automatic accounts, and identity is re-checked before every session. See [password sign-in](docs/planning/guardian-password-sign-in.md) and the [proposed ADR](docs/adr/draft-guardian-password-sign-in.md).
 
 ## Browser login engineering preview
 
@@ -37,7 +37,7 @@ A startable guardian login and family dashboard are available as an **engineerin
 preview for synthetic profiles** only. The `cmd/yapuno-provision` offline CLI
 provisions a verified guardian and example child and, with `-add`, further
 families, children and guardians ([trial run with two families](docs/planning/trial-run.md)), while `cmd/yapuno-web`
-connects passwordless email links, mandatory-TLS SMTP, opaque sessions and
+connects password sign-in, mandatory-TLS SMTP for password links, opaque sessions and
 live authorization checks to the family UI.
 
 The preview requires a real HTTPS domain behind a trusted local reverse proxy,
@@ -58,11 +58,11 @@ revocation, not a remote wipe. See [what a lock does and does not do](docs/plann
 
 Guardians can sign out, sign out everywhere and, with the optional
 `YAPUNO_GUARDIAN_LOCKS_FILE`, lock their own access when a device or mailbox may
-be in someone else's hands. A lock stops sign-in links, ends all sessions and
+be in someone else's hands. A lock stops password sign-in and password links, ends all sessions and
 notifies the other guardians of the same children; only the operator lifts it.
 See [the three steps and their limits](docs/planning/guardian-account-safety.md)
 and the [proposed ADR](docs/adr/draft-guardian-access-lock.md).
-**A guardian can stay signed in on a device:** with `YAPUNO_GUARDIAN_SESSIONS_FILE` the last step of the sign-in offers an unticked "30 Tage angemeldet bleiben". Such a session is stored as a digest in a private file, survives restarts and ends with sign-out, sign-out everywhere and the emergency lock; without the tick a session lasts 30 minutes as before. See [guardian sessions](docs/planning/guardian-sessions.md) and the [proposed ADR](docs/adr/draft-guardian-remembered-sessions.md).
+**A guardian can stay signed in on a device:** with `YAPUNO_GUARDIAN_SESSIONS_FILE` the sign-in offers an unticked "30 Tage angemeldet bleiben". Such a session is stored as a digest in a private file, survives restarts and ends with sign-out, sign-out everywhere and the emergency lock; without the tick a session lasts 30 minutes as before. See [guardian sessions](docs/planning/guardian-sessions.md) and the [proposed ADR](docs/adr/draft-guardian-remembered-sessions.md).
 **A child's device is paired with a short code:** the device opens `/pair` and shows six digits, a signed-in guardian types them under "Geräte von …", and the device finishes by itself with a key that never leaves it. Nothing is scanned or compared. Real iPhone and Android tests are still open. See [device pairing](docs/planning/device-pairing.md) and the [proposed ADR](docs/adr/draft-device-pairing-by-code.md).
 
 ## Invited self-registration (preview, off by default)

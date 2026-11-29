@@ -23,20 +23,28 @@ func newRememberingServer(t *testing.T, withLocks bool) *securityServer {
 	return s
 }
 
-// signIn runs the real sign-in and returns the session cookie.
+// signIn runs the real sign-in and returns the session cookie. A guardian
+// who has no password yet first chooses one with a link, which signs in too.
 func (s *securityServer) signIn(email string, remember bool) *http.Cookie {
 	s.t.Helper()
-	token := s.requestLink(email)
-	if token == "" {
-		s.t.Fatal("no sign-in link")
-	}
-	form := url.Values{"token": {token}}
+	form := url.Values{"email": {email}, "password": {testPassword}}
 	if remember {
 		form.Set("remember", "yes")
 	}
-	w := s.do(http.MethodPost, "/login/verify", nil, form)
+	w := s.do(http.MethodPost, "/login", nil, form)
+	if w.Code == http.StatusUnauthorized {
+		token := s.requestLink(email)
+		if token == "" {
+			s.t.Fatal("no link to choose a password")
+		}
+		form = url.Values{"token": {token}}
+		if remember {
+			form.Set("remember", "yes")
+		}
+		w = s.do(http.MethodPost, "/login/verify", nil, form)
+	}
 	cookies := w.Result().Cookies()
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/family" || len(cookies) != 1 || cookies[0].Name != guardiansession.CookieName {
+	if location := w.Header().Get("Location"); w.Code != http.StatusSeeOther || (location != "/family" && location != "/family?done=password-set") || len(cookies) != 1 || cookies[0].Name != guardiansession.CookieName {
 		s.t.Fatalf("sign-in: %d %q %+v", w.Code, w.Header().Get("Location"), cookies)
 	}
 	return cookies[0]
