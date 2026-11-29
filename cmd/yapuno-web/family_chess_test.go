@@ -25,8 +25,12 @@ func TestChildPlaysOwnGuardianAndSeesOnlyOwnRating(t *testing.T) {
 	deviceID, key := pairingtest.Pair(t, s.pairing, "guardian-a", "tenant-a", "child-a")
 	alex := childLogin(t, s.handler, deviceID, key)
 	anna := s.issue("guardian-a", "tenant-a")
+	// On by default; switched off, there is no family game either.
+	if err := s.settings.SetEnabled("guardian-a", "tenant-a", "child-a", play.GameChess, false); err != nil {
+		t.Fatal(err)
+	}
 	if familyPlayLink.MatchString(s.do(http.MethodGet, "/child", alex, nil).Body.String()) {
-		t.Fatal("family chess offered before chess is allowed")
+		t.Fatal("family chess offered while chess is switched off")
 	}
 	if err := s.settings.SetEnabled("guardian-a", "tenant-a", "child-a", play.GameChess, true); err != nil {
 		t.Fatal(err)

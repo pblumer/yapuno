@@ -7,14 +7,14 @@ type GameAccess struct {
 	// Conversation is the same state a message between the two would need:
 	// both profiles, the acting device and the stored contact grant.
 	Conversation ConversationAccess
-	// SelfGameEnabled and PeerGameEnabled say that the guardians of each
-	// child currently allow this game for that child.
+	// SelfGameEnabled and PeerGameEnabled say that the game is currently
+	// allowed for each child: not switched off by that child's guardians.
 	SelfGameEnabled bool
 	PeerGameEnabled bool
 }
 
 // CanPlayGame requires everything a message requires, both children being
-// children, and the game being enabled for each of them by their own
+// children, and the game being allowed (not switched off) for each of them by their own
 // guardians. A game never opens a channel the contact would not allow.
 func CanPlayGame(a GameAccess) bool {
 	c := a.Conversation

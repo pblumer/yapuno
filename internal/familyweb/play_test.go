@@ -96,10 +96,8 @@ func TestGuardianPlaysOwnChild(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/family", nil))
 		return w.Body.String()
 	}
-	if strings.Contains(overview(), "/family/play/") {
-		t.Fatal("chess offered before it is allowed for the child")
-	}
-	if err := pw.settings.SetEnabled("guardian-a", "tenant-a", "child-a", play.GameChess, true); err != nil {
+	// On by default; switched off for Dana, only Alex is offered.
+	if err := pw.settings.SetEnabled("guardian-a", "tenant-a", "child-d", play.GameChess, false); err != nil {
 		t.Fatal(err)
 	}
 	if o := overview(); !strings.Contains(o, `href="/family/play/child-a"`) || strings.Contains(o, "/family/play/child-d") {
