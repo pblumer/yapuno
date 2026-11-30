@@ -15,7 +15,6 @@ import (
 	"github.com/pblumer/yapuno/internal/play"
 )
 
-
 func TestFoursEndToEndWithPushFamilyAndSwitch(t *testing.T) {
 	s := newChatServer(t, false)
 	s.chess, s.fours, s.withPush = true, true, true
