@@ -74,7 +74,7 @@ Chosen options (if approved; product owner decisions of 2026-11-30: partners as 
 ### Not decided here
 - A playtime quota (issue #19), as for chess.
 - Tips for four in a row (for example "Du kannst mit einem Stein gewinnen", "Achtung, … droht zu gewinnen").
-- A third game ("Codeknacker", a code-breaking game in the style of a well-known board game, whose name is a trademark and is not used).
+- A third game: see the [code-breaking game ADR draft](draft-yapuno-play-code.md).
 
 ## Links
 - [Chess ADR draft](draft-yapuno-play-chess.md), [Web Push ADR draft](draft-web-push.md), [Mobile First Experience ADR draft](draft-mobile-first-experience.md)

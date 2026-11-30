@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pblumer/yapuno/internal/authz"
+	"github.com/pblumer/yapuno/internal/codegames"
 	"github.com/pblumer/yapuno/internal/devicepairing"
 	"github.com/pblumer/yapuno/internal/familydashboard"
 	"github.com/pblumer/yapuno/internal/games"
@@ -251,5 +252,83 @@ func TestGuardianPlaysFoursWithOwnChild(t *testing.T) {
 	act := url.Values{"csrf_token": {sessionA.CSRFToken}, "client_id": {"client-id-0000000009"}, "game": {v.ID}, "kind": {"withdraw"}}
 	if w := playPost(h, "/family/fours/child-a/act", act); w.Code != http.StatusForbidden {
 		t.Fatalf("act after switch-off: %d", w.Code)
+	}
+}
+
+func TestGuardianPlaysCodeWithOwnChild(t *testing.T) {
+	pw := newPlayPagesWorld(t)
+	pairing, err := devicepairing.Open(filepath.Join(t.TempDir(), "pairing.json"), pw.families, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	access, err := games.NewAccess(play.GameCode, pw.store, pairing, pw.families, pw.settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := access.EnableFamilies(pw.families, allActive{}); err != nil {
+		t.Fatal(err)
+	}
+	duels, err := codegames.Open(filepath.Join(t.TempDir(), "code.json"), access, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overview := func() string {
+		h, err := NewWithOptions(testAuth{session: sessionA}, pw.families, Options{FamilyCode: duels})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/family", nil))
+		return w.Body.String()
+	}
+	if o := overview(); !strings.Contains(o, `href="/family/code/child-a"`) || !strings.Contains(o, "Codeknacker mit Alex") {
+		t.Fatalf("overview: %s", o)
+	}
+	h, err := NewCodePages(testAuth{session: sessionA}, duels, pw.families, pw.looks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/family/code/child-a?level=normal", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Codeknacker mit Alex") || !strings.Contains(w.Body.String(), `name="p4"`) {
+		t.Fatalf("page: %d", w.Code)
+	}
+	f := playForm(h, "/family/code/child-a")
+	f.Set("csrf_token", sessionA.CSRFToken)
+	f.Set("level", "easy")
+	for k, v := range map[string]string{"p1": "1", "p2": "2", "p3": "3"} {
+		f.Set(k, v)
+	}
+	if w := playPost(h, "/family/code/child-a/invite", f); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/family/code/child-a" {
+		t.Fatalf("invite: %d %s", w.Code, w.Body.String())
+	}
+	gp := games.GuardianPrincipal{TenantID: "tenant-a", GuardianID: "guardian-a"}
+	v, ok, err := duels.GuardianLatest(gp, "child-a")
+	if err != nil || !ok || !v.Family || v.YourSecret.String() != "123" {
+		t.Fatalf("stored: %+v %v %v", v, ok, err)
+	}
+	// Not through another child's path, and not with a code.
+	act := url.Values{"csrf_token": {sessionA.CSRFToken}, "client_id": {"client-id-0000000009"}, "game": {v.ID}, "kind": {"withdraw"}}
+	if w := playPost(h, "/family/code/child-d/act", act); w.Code != http.StatusForbidden {
+		t.Fatalf("other path: %d", w.Code)
+	}
+	act.Set("p1", "1")
+	if w := playPost(h, "/family/code/child-a/act", act); w.Code != http.StatusBadRequest {
+		t.Fatalf("withdraw with a code: %d", w.Code)
+	}
+	act.Del("p1")
+	if w := playPost(h, "/family/code/child-a/act", act); w.Code != http.StatusSeeOther {
+		t.Fatalf("withdraw: %d %s", w.Code, w.Body.String())
+	}
+	if err := pw.settings.SetEnabled("guardian-a", "tenant-a", "child-a", play.GameCode, false); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(overview(), "/family/code/child-a") {
+		t.Fatal("overview link after switch-off")
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/family/code/child-a", nil))
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("page after switch-off: %d", w.Code)
 	}
 }

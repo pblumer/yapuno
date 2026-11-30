@@ -76,10 +76,16 @@ func NewChatPagesWithGames(auth Authenticator, chat GuardianChat, names ChildNam
 // NewChatPagesWithBoardGames also links to four in a row (fours). Either
 // store may be nil.
 func NewChatPagesWithBoardGames(auth Authenticator, chat GuardianChat, names ChildNames, guardians GuardianNames, looks AppearanceStore, games, fours FamilyGames) (http.Handler, error) {
+	return NewChatPagesWithAllGames(auth, chat, names, guardians, looks, games, fours, nil)
+}
+
+// NewChatPagesWithAllGames also links to the code-breaking game (code).
+// Any store may be nil.
+func NewChatPagesWithAllGames(auth Authenticator, chat GuardianChat, names ChildNames, guardians GuardianNames, looks AppearanceStore, games, fours FamilyGames, code FamilyCodeDuels) (http.Handler, error) {
 	if auth == nil || chat == nil || names == nil {
 		return nil, errors.New("authenticator, chat store and child names are required")
 	}
-	h := &chatHandler{auth: auth, chat: chat, names: names, guardians: guardians, looks: looks, games: games, fours: fours}
+	h := &chatHandler{auth: auth, chat: chat, names: names, guardians: guardians, looks: looks, games: games, fours: fours, code: code}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /family/chat", h.inbox)
 	mux.HandleFunc("GET /family/chat.js", chatAsset(chatpage.JS))
@@ -97,8 +103,9 @@ type chatHandler struct {
 	names     ChildNames
 	guardians GuardianNames // nil: guardians have no names
 	looks     AppearanceStore
-	games     FamilyGames // nil: no chess link
-	fours     FamilyGames // nil: no link to four in a row
+	games     FamilyGames     // nil: no chess link
+	fours     FamilyGames     // nil: no link to four in a row
+	code      FamilyCodeDuels // nil: no link to the code-breaking game
 }
 
 // scriptHeaders is headers for the one page that runs the first-party chat
@@ -276,6 +283,11 @@ func (h *chatHandler) render(w http.ResponseWriter, r *http.Request, p Session, 
 		if h.fours != nil {
 			if _, _, err := h.fours.GuardianLatest(principalOf(p), thread.Peer.ID); err == nil {
 				page.FoursHref, page.FoursLabel = "/family/fours/"+url.PathEscape(thread.Peer.ID), "Vier gewinnt mit "+about.Name
+			}
+		}
+		if h.code != nil {
+			if _, _, err := h.code.GuardianLatest(principalOf(p), thread.Peer.ID); err == nil {
+				page.CodeHref, page.CodeLabel = "/family/code/"+url.PathEscape(thread.Peer.ID), "Codeknacker mit "+about.Name
 			}
 		}
 	}

@@ -338,4 +338,7 @@ func (h *handler) offerPlay(view *chatpage.Page, s childsession.Session, scope s
 	if _, ok := h.playNote(h.fours, s, scope); ok {
 		view.FoursHref, view.FoursLabel = h.fours.path+scope, "Vier gewinnt mit "+view.Peer
 	}
+	if _, ok := h.codeNote(s, scope); ok {
+		view.CodeHref, view.CodeLabel = "/child/code/"+scope, "Codeknacker mit "+view.Peer
+	}
 }

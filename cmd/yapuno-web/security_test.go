@@ -15,6 +15,7 @@ import (
 
 	"github.com/pblumer/yapuno/internal/appearance"
 	"github.com/pblumer/yapuno/internal/authz"
+	"github.com/pblumer/yapuno/internal/codegames"
 	"github.com/pblumer/yapuno/internal/contacts"
 	"github.com/pblumer/yapuno/internal/devicepairing"
 	"github.com/pblumer/yapuno/internal/devicepairing/pairingtest"
@@ -187,6 +188,12 @@ type securityServer struct {
 	fours         bool
 	foursStore    *games.Store
 	foursPractice *practice.FoursStore
+	// code switches the code-breaking game and its practice on; it needs
+	// chess.
+	code         bool
+	codeStore    *codegames.Store
+	codeAccess   *games.Access
+	codePractice *practice.CodeStore
 	// withPush switches content-free notifications on; pushes go to
 	// pushClient instead of the network.
 	withPush   bool
@@ -305,6 +312,20 @@ func (s *securityServer) start(withLocks bool) {
 			s.t.Fatal(err)
 		}
 		opt.fours, opt.foursPractice = s.foursStore, s.foursPractice
+	}
+	if s.code {
+		access, err := games.NewAccess(play.GameCode, s.contacts, s.pairing, s.families, s.settings)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		if s.codeStore, err = codegames.Open(filepath.Join(s.root, "code.json"), access, time.Now); err != nil {
+			s.t.Fatal(err)
+		}
+		if s.codePractice, err = practice.OpenCode(filepath.Join(s.root, "code-practice.json"), s.pairing, s.families, s.settings, time.Now); err != nil {
+			s.t.Fatal(err)
+		}
+		s.codeAccess = access
+		opt.code, opt.codeAccess, opt.codePractice = s.codeStore, access, s.codePractice
 	}
 	if s.everything {
 		var err error
