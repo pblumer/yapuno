@@ -164,19 +164,19 @@ func (pw *playWorld) begin(t *testing.T, mode string, extra ...string) (string, 
 func TestHomeLinksToChessOnlyWhenBothMayPlay(t *testing.T) {
 	pw := newPlayWorld(t)
 	home := pw.get("/child", pw.alex).Body.String()
-	if !strings.Contains(home, `href="/child/play/`+pw.ab+`"`) || !strings.Contains(home, `href="/child/play/`+pw.ac+`"`) {
+	if !strings.Contains(home, `href="/child/together/`+pw.ab+`"`) || !strings.Contains(home, `href="/child/together/`+pw.ac+`"`) {
 		t.Fatalf("play links missing: %s", home)
 	}
 	if err := pw.settings.SetEnabled("guardian-c", "tenant-c", "child-c", play.GameChess, false); err != nil {
 		t.Fatal(err)
 	}
 	home = pw.get("/child", pw.alex).Body.String()
-	if strings.Contains(home, `/child/play/`+pw.ac) || !strings.Contains(home, `/child/play/`+pw.ab) {
+	if strings.Contains(home, `/child/together/`+pw.ac) || !strings.Contains(home, `/child/together/`+pw.ab) {
 		t.Fatal("link shown although Cem may not play")
 	}
 	f := pw.form(t, pw.alex, pw.ab)
 	pw.post(pw.alex, "/child/play/"+pw.ab+"/invite", url.Values{"csrf_token": {f.csrf}, "client_id": {f.client}, "mode": {"correspondence"}})
-	if home := pw.get("/child", pw.bea).Body.String(); !strings.Contains(home, "Schach mit Alex: Einladung") {
+	if home := pw.get("/child", pw.bea).Body.String(); !strings.Contains(home, "Mit Alex spielen. Einladung: Schach") {
 		t.Fatalf("invitation not shown: %s", home)
 	}
 }
@@ -442,14 +442,14 @@ func TestChatLinksToChessOnlyWhileAllowed(t *testing.T) {
 	if pw.handler, err = New(pw.sessions, pw.families, Options{Contacts: pw.contacts, Games: pw.store, Messages: chats}); err != nil {
 		t.Fatal(err)
 	}
-	link := `href="/child/play/` + pw.ab + `" aria-label="Schach mit Bea"`
+	link := `href="/child/together/` + pw.ab + `" aria-label="Mit Bea spielen"`
 	if body := pw.get("/child/chat/"+pw.ab, pw.alex).Body.String(); !strings.Contains(body, link) {
 		t.Fatalf("no chess link in the chat: %s", body)
 	}
 	if err := pw.settings.SetEnabled("guardian-b", "tenant-b", "child-b", play.GameChess, false); err != nil {
 		t.Fatal(err)
 	}
-	if body := pw.get("/child/chat/"+pw.ab, pw.alex).Body.String(); strings.Contains(body, "/child/play/") {
+	if body := pw.get("/child/chat/"+pw.ab, pw.alex).Body.String(); strings.Contains(body, "/child/together/") {
 		t.Fatal("chess link although Bea may not play")
 	}
 	// Without games the chat has no link at all.

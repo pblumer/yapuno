@@ -51,6 +51,9 @@ Chosen options (if approved): option 1 for both.
 - One group of radio buttons per place, each colour a 44 × 44 px circle with its digit and an accessible name ("Stelle 2: Gelb"); the last guess is preselected. The page works without a script; the shared script of four in a row reloads on change and prevents a double tap.
 - The level of a new invitation is chosen by a link (`?level=easy|normal`); anything else falls back to easy.
 
+### One entry per person
+With three games, the overview, the child's home page and the chat header list **one** entry per person, "Mit … spielen" (product owner decision of 2026-11-30). It leads to a page listing the games the two may play right now, each with what waits there; the entry shows what waits first ("Du bist dran" before "Einladung"). The page lists only what the stores allow at that moment and redirects home when nothing is allowed; every game page and action authorizes again.
+
 ### Configuration
 - `YAPUNO_CODE_FILE` (duels) and `YAPUNO_CODE_PRACTICE_FILE` (against the computer); both need the chess files, whose guardian settings and pages they share.
 

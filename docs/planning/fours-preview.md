@@ -21,7 +21,7 @@ go run ./cmd/yapuno-web
 ## Flow
 
 1. Four in a row is allowed by default (opt-out), with its **own switch** under **Spiele von …**, independent of chess.
-2. On the child's home page a symbol of four discs appears next to each contact and each guardian the child may play with, marked **Einladung** or **Du bist am Zug** when something is waiting; the chat with the same person shows a **Vier gewinnt** button in its header. The guardian finds **Vier gewinnt mit …** on the family overview and in the chat with the own child.
+2. Four in a row is listed on **Mit … spielen**, which the child reaches from the die next to each contact and guardian on its home page or from the **Spielen** button in the chat; the guardian reaches it from **Mit … spielen** on the family overview or in the chat with the own child.
 3. The child chooses correspondence or live (5 minutes per side plus 3 seconds per move) and invites. The server decides who starts.
 4. A move is one tap on a column. The page shows whose turn it is, the last move ("Mia: Spalte 3"), the winning four and the last disc.
 5. Resigning (behind a confirmation) and aborting before both have dropped a disc are possible. There are no draw offers and no tips.

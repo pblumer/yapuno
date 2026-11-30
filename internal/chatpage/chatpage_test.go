@@ -217,20 +217,9 @@ func TestButtonsHaveAccessibleNamesAndTheJumpButtonStartsHidden(t *testing.T) {
 	}
 }
 
-func TestFoursLinkInTheHeader(t *testing.T) {
-	_, body := render(t, Page{Peer: "Bea", FoursHref: "/child/fours/abc", FoursLabel: "Vier gewinnt mit Bea", Path: "/child/chat/x", Assets: "/child", Home: "/child"})
-	if !strings.Contains(body, `href="/child/fours/abc" aria-label="Vier gewinnt mit Bea"><svg`) || !strings.Contains(body, `<span class="yp-label">Vier gewinnt</span>`) {
-		t.Fatal("four in a row link missing")
-	}
-	_, body = render(t, Page{Peer: "Bea", Path: "/child/chat/x", Assets: "/child", Home: "/child"})
-	if strings.Contains(body, "Vier gewinnt") {
-		t.Fatal("no link without FoursHref")
-	}
-}
-
-func TestCodeLinkInTheHeader(t *testing.T) {
-	_, body := render(t, Page{Peer: "Bea", CodeHref: "/child/code/abc", CodeLabel: "Codeknacker mit Bea", Path: "/child/chat/x", Assets: "/child", Home: "/child"})
-	if !strings.Contains(body, `href="/child/code/abc" aria-label="Codeknacker mit Bea"><svg`) {
-		t.Fatal("code link missing")
+func TestPlayLinkInTheHeader(t *testing.T) {
+	_, body := render(t, Page{Peer: "Bea", PlayHref: "/child/together/abc", PlayLabel: "Mit Bea spielen", Path: "/child/chat/x", Assets: "/child", Home: "/child"})
+	if !strings.Contains(body, `href="/child/together/abc" aria-label="Mit Bea spielen"><svg`) || !strings.Contains(body, `<span class="yp-label">Spielen</span>`) {
+		t.Fatal("play link missing")
 	}
 }

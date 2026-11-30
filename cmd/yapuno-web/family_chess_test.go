@@ -13,7 +13,7 @@ import (
 )
 
 var (
-	familyPlayLink = regexp.MustCompile(`href="/child/play/([0-9a-f]{32})" aria-label="Schach mit`)
+	familyPlayLink = regexp.MustCompile(`href="/child/together/([0-9a-f]{32})" aria-label="Mit `)
 	chessFormField = regexp.MustCompile(`name="(client_id|game|csrf_token)" value="([^"]+)"`)
 )
 
@@ -42,19 +42,19 @@ func TestChildPlaysOwnGuardianAndSeesOnlyOwnRating(t *testing.T) {
 	scope := m[1]
 	// Both sides of the family chat link to the game.
 	childChat := regexp.MustCompile(`href="/child/chat/([0-9a-f]{32})"`).FindStringSubmatch(s.do(http.MethodGet, "/child", alex, nil).Body.String())
-	if childChat == nil || !strings.Contains(s.do(http.MethodGet, "/child/chat/"+childChat[1], alex, nil).Body.String(), `href="/child/play/`+scope+`"`) {
+	if childChat == nil || !strings.Contains(s.do(http.MethodGet, "/child/chat/"+childChat[1], alex, nil).Body.String(), `href="/child/together/`+scope+`"`) {
 		t.Fatal("no chess link in the child's chat with its guardian")
 	}
 	guardianChat := regexp.MustCompile(`href="/family/chat/([0-9a-f]{32})"`).FindStringSubmatch(s.do(http.MethodGet, "/family/chat", anna, nil).Body.String())
-	if guardianChat == nil || !strings.Contains(s.do(http.MethodGet, "/family/chat/"+guardianChat[1], anna, nil).Body.String(), `href="/family/play/child-a"`) {
+	if guardianChat == nil || !strings.Contains(s.do(http.MethodGet, "/family/chat/"+guardianChat[1], anna, nil).Body.String(), `href="/family/together/child-a"`) {
 		t.Fatal("no chess link in the guardian's chat with the child")
 	}
 	// Switched off, neither side of the chat offers chess.
 	if err := s.settings.SetEnabled("guardian-a", "tenant-a", "child-a", play.GameChess, false); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(s.do(http.MethodGet, "/family/chat/"+guardianChat[1], anna, nil).Body.String(), "/family/play/") ||
-		strings.Contains(s.do(http.MethodGet, "/child/chat/"+childChat[1], alex, nil).Body.String(), "/child/play/") {
+	if strings.Contains(s.do(http.MethodGet, "/family/chat/"+guardianChat[1], anna, nil).Body.String(), "/family/together/") ||
+		strings.Contains(s.do(http.MethodGet, "/child/chat/"+childChat[1], alex, nil).Body.String(), "/child/together/") {
 		t.Fatal("chess link in the chat although chess is switched off")
 	}
 	if err := s.settings.SetEnabled("guardian-a", "tenant-a", "child-a", play.GameChess, true); err != nil {
@@ -68,7 +68,8 @@ func TestChildPlaysOwnGuardianAndSeesOnlyOwnRating(t *testing.T) {
 		return v
 	}
 	// The guardian invites from the family area.
-	if !strings.Contains(s.do(http.MethodGet, "/family", anna, nil).Body.String(), `href="/family/play/child-a"`) {
+	if !strings.Contains(s.do(http.MethodGet, "/family", anna, nil).Body.String(), `href="/family/together/child-a"`) ||
+		!strings.Contains(s.do(http.MethodGet, "/family/together/child-a", anna, nil).Body.String(), `href="/family/play/child-a"`) {
 		t.Fatal("no chess link on the family overview")
 	}
 	f := formOf("/family/play/child-a", anna)
@@ -76,7 +77,7 @@ func TestChildPlaysOwnGuardianAndSeesOnlyOwnRating(t *testing.T) {
 	if w := s.do(http.MethodPost, "/family/play/child-a/invite", anna, f); w.Code != http.StatusSeeOther {
 		t.Fatalf("guardian invites: %d %s", w.Code, w.Body.String())
 	}
-	if !strings.Contains(s.do(http.MethodGet, "/child", alex, nil).Body.String(), ": Einladung") {
+	if !strings.Contains(s.do(http.MethodGet, "/child", alex, nil).Body.String(), ". Einladung: Schach") {
 		t.Fatal("child not told about the invitation")
 	}
 	f = formOf("/child/play/"+scope, alex)

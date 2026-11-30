@@ -218,6 +218,9 @@ func New(sessions Sessions, children Children, opt Options) (http.Handler, error
 	if opt.Code != nil {
 		h.mountCode(mux)
 	}
+	if opt.Games != nil || opt.Fours != nil || opt.Code != nil {
+		h.mountTogether(mux)
+	}
 	if opt.CodePractice != nil {
 		h.mountCodePractice(mux)
 	}
@@ -417,7 +420,8 @@ const homeCSS = `body{margin:0}
 .yp-alert{border:2px solid var(--yp-danger-text)}
 `
 
-var homePage = template.Must(template.New("child-home").Funcs(template.FuncMap{"fours": func() template.HTML { return chatpage.IconFours }, "code": func() template.HTML { return chatpage.IconCode }}).Parse(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>Yapuno</title>` + appHead + `<style>{{.CSS}}</style></head><body>
+var homePage = template.Must(template.New("child-home").Funcs(template.FuncMap{"fours": func() template.HTML { return chatpage.IconFours }, "code": func() template.HTML { return chatpage.IconCode },
+	"dice": func() template.HTML { return chatpage.IconPlay }}).Parse(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>Yapuno</title>` + appHead + `<style>{{.CSS}}</style></head><body>
 <main class="yp-child" data-yp-skin="{{.Skin}}"><div class="yp-shell">
 <header class="yp-top"><div class="yp-logo">ya<span>puno</span></div>{{if .LookHref}}<a class="yp-me" href="{{.LookHref}}" aria-label="Mein Look">{{.Figure}}</a>{{else}}{{.Figure}}{{end}}</header>
 <h1>Hoi {{.Name}}!</h1>
@@ -433,19 +437,17 @@ var homePage = template.Must(template.New("child-home").Funcs(template.FuncMap{"
 {{if .LookHref}}<p><a class="yp-link" href="{{.LookHref}}">Mein Look ändern</a></p>{{end}}
 {{if .Notifications}}<p><a class="yp-link" href="/child/notifications">Benachrichtigungen</a></p>{{end}}
 <form method="post" action="/child/session/logout"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><button type="submit">Auf diesem Gerät abmelden</button></form>
-</div></main></body></html>{{define "play"}}{{if .Play}}<a class="yp-play-link" href="/child/play/{{.Play}}" aria-label="Schach mit {{.Name}}{{if .PlayNote}}: {{.PlayNote}}{{end}}"><span aria-hidden="true">♞&#xFE0E;</span>{{if .PlayNote}}<small aria-hidden="true">{{.PlayNote}}</small>{{end}}</a>{{end}}{{if .Fours}}<a class="yp-play-link" href="/child/fours/{{.Fours}}" aria-label="Vier gewinnt mit {{.Name}}{{if .FoursNote}}: {{.FoursNote}}{{end}}"><span class="yp-svg" aria-hidden="true">{{fours}}</span>{{if .FoursNote}}<small aria-hidden="true">{{.FoursNote}}</small>{{end}}</a>{{end}}{{if .Code}}<a class="yp-play-link" href="/child/code/{{.Code}}" aria-label="Codeknacker mit {{.Name}}{{if .CodeNote}}: {{.CodeNote}}{{end}}"><span class="yp-svg" aria-hidden="true">{{code}}</span>{{if .CodeNote}}<small aria-hidden="true">{{.CodeNote}}</small>{{end}}</a>{{end}}{{end}}{{define "face"}}{{if .Figure}}{{.Figure}}{{else}}<span class="yp-initial" aria-hidden="true">{{.Initial}}</span>{{end}}{{end}}`))
+</div></main></body></html>{{define "play"}}{{if .Play}}<a class="yp-play-link" href="/child/together/{{.Play}}" aria-label="Mit {{.Name}} spielen{{if .PlayLabel}}. {{.PlayLabel}}{{end}}"><span class="yp-svg" aria-hidden="true">{{dice}}</span>{{if .PlayNote}}<small aria-hidden="true">{{.PlayNote}}</small>{{end}}</a>{{end}}{{end}}{{define "face"}}{{if .Figure}}{{.Figure}}{{else}}<span class="yp-initial" aria-hidden="true">{{.Initial}}</span>{{end}}{{end}}`))
 
 type crewMember struct {
-	Name     string
-	Initial  string
-	Chat     string // conversation id when messaging is enabled
-	Play     string // contact id when the two may play chess
-	PlayNote string // "Einladung", "Du bist am Zug" or empty
-	// Fours and FoursNote are the same for four in a row, Code and
-	// CodeNote for the code-breaking game.
-	Fours, FoursNote string
-	Code, CodeNote   string
-	Figure           template.HTML // the contact's figure, when looks are enabled
+	Name    string
+	Initial string
+	Chat    string // conversation id when messaging is enabled
+	// Play is the scope when the two may play at least one game;
+	// PlayNote ("Einladung", "Du bist dran") and PlayLabel ("Du bist dran:
+	// Schach") say what waits first.
+	Play, PlayNote, PlayLabel string
+	Figure                    template.HTML // the contact's figure, when looks are enabled
 }
 
 func (h *handler) home(w http.ResponseWriter, r *http.Request) {
@@ -486,15 +488,7 @@ func (h *handler) home(w http.ResponseWriter, r *http.Request) {
 			if h.opt.Messages != nil {
 				member.Chat = c.ID
 			}
-			if note, ok := h.playNote(h.chess, s, c.ID); ok {
-				member.Play, member.PlayNote = c.ID, note
-			}
-			if note, ok := h.playNote(h.fours, s, c.ID); ok {
-				member.Fours, member.FoursNote = c.ID, note
-			}
-			if note, ok := h.codeNote(s, c.ID); ok {
-				member.Code, member.CodeNote = c.ID, note
-			}
+			h.offerTogether(&member, s, c.ID)
 			crew = append(crew, member)
 		}
 	}
@@ -565,15 +559,7 @@ func (h *handler) parents(s childsession.Session) []crewMember {
 		member := crewMember{Name: t.Name, Initial: initialOf(t.Name), Chat: t.ID, Figure: h.guardianFigure(t.Guardian)}
 		if t.Guardian.Kind == appearance.KindGuardian && t.Guardian.TenantID == s.TenantID {
 			scope := games.FamilyScope(s.TenantID, t.Guardian.ID, s.ChildID)
-			if note, ok := h.playNote(h.chess, s, scope); ok {
-				member.Play, member.PlayNote = scope, note
-			}
-			if note, ok := h.playNote(h.fours, s, scope); ok {
-				member.Fours, member.FoursNote = scope, note
-			}
-			if note, ok := h.codeNote(s, scope); ok {
-				member.Code, member.CodeNote = scope, note
-			}
+			h.offerTogether(&member, s, scope)
 		}
 		out = append(out, member)
 	}

@@ -33,11 +33,11 @@ var homePage = template.Must(template.New("home").Parse(`<!doctype html><html la
 {{if .Alert}}<p class="yp-alert" role="alert">{{.Alert}}</p>{{end}}
 {{if .Notice}}<p class="yp-status" role="status">{{.Notice}}</p>{{end}}
 {{range .Children}}<section aria-labelledby="yp-child-{{.N}}"><h2 id="yp-child-{{.N}}">{{.Name}}</h2>
-{{if or .Devices .Contacts .Chat .Games .Play .Fours .Code}}<ul class="yp-rows">
+{{if or .Devices .Contacts .Chat .Games .Play}}<ul class="yp-rows">
 {{if .Devices}}<li><a href="/family/devices?child_id={{.ID}}"><span>Geräte von {{.Name}}<small>Handy oder Tablet verbinden und verwalten</small></span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}
 {{if .Contacts}}<li><a href="/family/contacts?child_id={{.ID}}"><span>Kontakte von {{.Name}}<small>{{if .Reports}}{{.Reports}}{{else}}Mit Kindern anderer Familien verbinden{{end}}</small></span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}
 {{if .Chat}}<li><a href="/family/chat/{{.Chat}}"><span>Mit {{.Name}} schreiben</span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}
-{{if .Play}}<li><a href="/family/play/{{.ID}}"><span>Schach mit {{.Name}}<small>{{if .PlayNote}}{{.PlayNote}}{{else}}Gegeneinander spielen{{end}}</small></span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}{{if .Fours}}<li><a href="/family/fours/{{.ID}}"><span>Vier gewinnt mit {{.Name}}<small>{{if .FoursNote}}{{.FoursNote}}{{else}}Gegeneinander spielen{{end}}</small></span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}{{if .Code}}<li><a href="/family/code/{{.ID}}"><span>Codeknacker mit {{.Name}}<small>{{if .CodeNote}}{{.CodeNote}}{{else}}Gegenseitig Codes knacken{{end}}</small></span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}
+{{if .Play}}<li><a href="/family/together/{{.ID}}"><span>Mit {{.Name}} spielen<small>{{.PlayNote}}</small></span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}
 {{if .Games}}<li><a href="/family/games?child_id={{.ID}}"><span>Spiele von {{.Name}}<small>Schach, Vier gewinnt und Codeknacker erlauben oder nicht</small></span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}
 {{if .Devices}}<li><a href="/family/devices/lost?child_id={{.ID}}"><span>Gerät von {{.Name}} verloren?</span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}
 </ul>{{end}}{{if not (or .Devices .Contacts)}}<p class="yp-muted">{{if .Full}}Geräte und Kontakte sind auf dieser Installation nicht eingeschaltet.{{else}}Für dieses Profil hast du keine Verwaltungsrechte.{{end}}</p>{{end}}
@@ -115,14 +115,10 @@ type homeChild struct {
 	Contacts bool
 	Full     bool
 	Games    bool
-	Play     bool   // chess with this child is possible right now
-	PlayNote string // "Einladung", "Du bist am Zug" or empty
-	// Fours and FoursNote are the same for four in a row.
-	Fours     bool
-	FoursNote string
-	// Code and CodeNote are the same for the code-breaking game.
-	Code     bool
-	CodeNote string
+	// Play says the guardian may play at least one game with this child
+	// right now; PlayNote says what waits first, or which games there are.
+	Play     bool
+	PlayNote string
 	Chat     string // id of the guardian's conversation with this child
 	Reports  string
 }
@@ -164,19 +160,17 @@ func (h *handler) view(w http.ResponseWriter, r *http.Request) {
 	}
 	reports := h.openReports(p, cards)
 	children := make([]homeChild, 0, len(cards))
+	stores := GameStores{Chess: h.familyGames, Fours: h.familyFours, Code: h.familyCode}
 	for i, c := range cards {
+		played := stores.list(p, c.ID)
 		children = append(children, homeChild{N: i + 1, ID: c.ID, Name: c.DisplayName,
-			Devices:   h.devicesEnabled && c.Permissions.ManageDevices,
-			Contacts:  h.contactsEnabled && c.Permissions.ApproveContacts,
-			Full:      c.Permissions.ManageDevices && c.Permissions.ApproveContacts,
-			Games:     h.gamesEnabled && c.Permissions.ApproveContacts,
-			Play:      h.canPlay(h.familyGames, p, c.ID),
-			PlayNote:  h.playNote(h.familyGames, p, c.ID),
-			Fours:     h.canPlay(h.familyFours, p, c.ID),
-			FoursNote: h.playNote(h.familyFours, p, c.ID),
-			Code:      h.canCode(p, c.ID),
-			CodeNote:  h.codeNote(p, c.ID),
-			Chat:      chats[c.ID], Reports: reports[c.ID]})
+			Devices:  h.devicesEnabled && c.Permissions.ManageDevices,
+			Contacts: h.contactsEnabled && c.Permissions.ApproveContacts,
+			Full:     c.Permissions.ManageDevices && c.Permissions.ApproveContacts,
+			Games:    h.gamesEnabled && c.Permissions.ApproveContacts,
+			Play:     len(played) > 0,
+			PlayNote: togetherNote(played),
+			Chat:     chats[c.ID], Reports: reports[c.ID]})
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// Only validated first-party skin tokens and fixed component rules.
@@ -199,57 +193,4 @@ func (h *handler) view(w http.ResponseWriter, r *http.Request) {
 		LookEnabled: h.looks != nil, SecurityEnabled: h.securityEnabled,
 		CanAddChild: h.children != nil && full, CanInvite: h.inviteEnabled && full,
 		InviteConnects: h.inviteEnabled && full && h.contactsEnabled})
-}
-
-// canPlay reports whether the guardian may play the game with the child now.
-func (h *handler) canPlay(store FamilyGames, p Session, child string) bool {
-	if store == nil {
-		return false
-	}
-	_, _, err := store.GuardianLatest(principalOf(p), child)
-	return err == nil
-}
-
-// playNote says what is waiting in the guardian's game with the child.
-func (h *handler) playNote(store FamilyGames, p Session, child string) string {
-	if store == nil {
-		return ""
-	}
-	v, found, err := store.GuardianLatest(principalOf(p), child)
-	switch {
-	case err != nil || !found:
-		return ""
-	case v.YourTurnToAnswer():
-		return "Einladung"
-	case v.YourTurn():
-		return "Du bist am Zug"
-	}
-	return ""
-}
-
-// canCode reports whether the guardian may play the code-breaking game with
-// the child now.
-func (h *handler) canCode(p Session, child string) bool {
-	if h.familyCode == nil {
-		return false
-	}
-	_, _, err := h.familyCode.GuardianLatest(principalOf(p), child)
-	return err == nil
-}
-
-// codeNote says what is waiting in the guardian's duel with the child.
-func (h *handler) codeNote(p Session, child string) string {
-	if h.familyCode == nil {
-		return ""
-	}
-	v, found, err := h.familyCode.GuardianLatest(principalOf(p), child)
-	switch {
-	case err != nil || !found:
-		return ""
-	case v.YourTurnToAnswer():
-		return "Einladung"
-	case v.YourTurn():
-		return "Du bist dran"
-	}
-	return ""
 }

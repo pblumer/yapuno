@@ -15,8 +15,6 @@ import (
 	"github.com/pblumer/yapuno/internal/play"
 )
 
-var foursFamilyLink = regexp.MustCompile(`href="/child/fours/([0-9a-f]{32})" aria-label="Vier gewinnt mit`)
-
 func TestFoursEndToEndWithPushFamilyAndSwitch(t *testing.T) {
 	s := newChatServer(t, false)
 	s.chess, s.fours, s.withPush = true, true, true
@@ -29,8 +27,11 @@ func TestFoursEndToEndWithPushFamilyAndSwitch(t *testing.T) {
 	}
 	path := "/child/fours/" + s.link
 	home := s.do(http.MethodGet, "/child", alex, nil).Body.String()
-	if !strings.Contains(home, `href="`+path+`"`) || !strings.Contains(home, `href="/child/fours-practice"`) || !strings.Contains(home, `href="/child/play/`+s.link+`"`) {
+	if !strings.Contains(home, `href="/child/together/`+s.link+`"`) || !strings.Contains(home, `href="/child/fours-practice"`) {
 		t.Fatalf("child home: %s", home)
+	}
+	if hub := s.do(http.MethodGet, "/child/together/"+s.link, alex, nil).Body.String(); !strings.Contains(hub, `href="`+path+`"`) || !strings.Contains(hub, `href="/child/play/`+s.link+`"`) {
+		t.Fatalf("games with Bea: %s", hub)
 	}
 	form := func(cookie *http.Cookie) url.Values {
 		v := url.Values{}
@@ -103,7 +104,7 @@ func TestFoursEndToEndWithPushFamilyAndSwitch(t *testing.T) {
 	}
 
 	// The guardian plays the own child from the overview and the chat.
-	if o := s.do(http.MethodGet, "/family", anna, nil).Body.String(); !strings.Contains(o, `href="/family/fours/child-a"`) || strings.Contains(o, "Vier gewinnt</li>") {
+	if o := s.do(http.MethodGet, "/family", anna, nil).Body.String(); !strings.Contains(o, `href="/family/together/child-a"`) || !strings.Contains(s.do(http.MethodGet, "/family/together/child-a", anna, nil).Body.String(), `href="/family/fours/child-a"`) {
 		t.Fatalf("overview: %s", o)
 	}
 	if w := s.do(http.MethodGet, "/family/fours/child-a", anna, nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Vier gewinnt mit Alex") {
@@ -113,10 +114,11 @@ func TestFoursEndToEndWithPushFamilyAndSwitch(t *testing.T) {
 		t.Fatalf("guardian script: %d", w.Code)
 	}
 	guardianChat := regexp.MustCompile(`href="/family/chat/([0-9a-f]{32})"`).FindStringSubmatch(s.do(http.MethodGet, "/family/chat", anna, nil).Body.String())
-	if guardianChat == nil || !strings.Contains(s.do(http.MethodGet, "/family/chat/"+guardianChat[1], anna, nil).Body.String(), `href="/family/fours/child-a"`) {
+	if guardianChat == nil || !strings.Contains(s.do(http.MethodGet, "/family/chat/"+guardianChat[1], anna, nil).Body.String(), `href="/family/together/child-a"`) {
 		t.Fatal("no link to four in a row in the guardian's chat with the child")
 	}
-	if !foursFamilyLink.MatchString(s.do(http.MethodGet, "/child", alex, nil).Body.String()) {
+	family := games.FamilyScope("tenant-a", "guardian-a", "child-a")
+	if !strings.Contains(s.do(http.MethodGet, "/child/together/"+family, alex, nil).Body.String(), `href="/child/fours/`+family+`"`) {
 		t.Fatal("no link to four in a row next to the guardian")
 	}
 	if strings.Contains(s.do(http.MethodGet, "/family", anna, nil).Body.String(), "Vier gewinnt,") {
@@ -127,13 +129,13 @@ func TestFoursEndToEndWithPushFamilyAndSwitch(t *testing.T) {
 	if err := s.settings.SetEnabled("guardian-b", "tenant-b", "child-b", play.GameChess, false); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(s.do(http.MethodGet, "/child", alex, nil).Body.String(), `href="`+path+`"`) {
+	if !strings.Contains(s.do(http.MethodGet, "/child/together/"+s.link, alex, nil).Body.String(), `href="`+path+`"`) {
 		t.Fatal("chess off took four in a row away")
 	}
 	if err := s.settings.SetEnabled("guardian-b", "tenant-b", "child-b", play.GameFours, false); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(s.do(http.MethodGet, "/child", alex, nil).Body.String(), `href="`+path+`"`) {
+	if strings.Contains(s.do(http.MethodGet, "/child", alex, nil).Body.String(), `href="/child/together/`+s.link+`"`) {
 		t.Fatal("link although Bea may not play")
 	}
 	if w := s.do(http.MethodGet, path, alex, nil); w.Code != http.StatusSeeOther {

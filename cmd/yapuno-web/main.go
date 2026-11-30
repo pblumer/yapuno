@@ -820,6 +820,13 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 			mux.Handle("/family/fours/", foursRoutes)
 			mux.Handle("/family/fours.js", foursRoutes)
 		}
+		if stores := (familyweb.GameStores{Chess: familyOptions.FamilyGames, Fours: familyOptions.FamilyFours, Code: familyOptions.FamilyCode}); stores.Chess != nil || stores.Fours != nil || stores.Code != nil {
+			togetherRoutes, err := familyweb.NewTogetherPages(auth, stores, store, looks)
+			if err != nil {
+				return nil, err
+			}
+			mux.Handle("/family/together/", togetherRoutes)
+		}
 		if familyOptions.FamilyCode != nil {
 			codeRoutes, err := familyweb.NewCodePages(auth, opt.code, store, looks)
 			if err != nil {

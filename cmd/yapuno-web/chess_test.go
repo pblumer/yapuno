@@ -166,12 +166,13 @@ func TestChessEndToEndWithGuardianSwitchAndPurge(t *testing.T) {
 		t.Fatalf("guardian A opened Bea's games: %d", w.Code)
 	}
 	// On by default: the child sees chess with its contact.
-	if !strings.Contains(do(http.MethodGet, "/child", alex, nil, nil).Body.String(), "/child/play/"+link) {
+	if !strings.Contains(do(http.MethodGet, "/child", alex, nil, nil).Body.String(), "/child/together/"+link) ||
+		!strings.Contains(do(http.MethodGet, "/child/together/"+link, alex, nil, nil).Body.String(), "/child/play/"+link) {
 		t.Fatal("chess not offered by default")
 	}
 	// Bea's guardian switches it off: Alex can no longer play Bea either.
 	allow(gb, "child-b", "no")
-	if strings.Contains(do(http.MethodGet, "/child", alex, nil, nil).Body.String(), "/child/play/") {
+	if strings.Contains(do(http.MethodGet, "/child", alex, nil, nil).Body.String(), "/child/together/") {
 		t.Fatal("chess offered although the other family switched it off")
 	}
 	if w := do(http.MethodGet, "/child/play/"+link, alex, nil, nil); w.Code != http.StatusSeeOther {
@@ -192,7 +193,7 @@ func TestChessEndToEndWithGuardianSwitchAndPurge(t *testing.T) {
 	if w := do(http.MethodPost, "/child/play/"+link+"/invite", alex, f, nil); w.Code != http.StatusSeeOther {
 		t.Fatalf("invite: %d %s", w.Code, w.Body.String())
 	}
-	if !strings.Contains(do(http.MethodGet, "/child", bea, nil, nil).Body.String(), "Schach mit Alex: Einladung") {
+	if !strings.Contains(do(http.MethodGet, "/child", bea, nil, nil).Body.String(), "Mit Alex spielen. Einladung: Schach") {
 		t.Fatal("Bea does not see the invitation")
 	}
 	f = formOf(bea)

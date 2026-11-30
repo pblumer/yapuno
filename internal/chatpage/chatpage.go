@@ -97,6 +97,10 @@ const pageCSS = `body{margin:0}
 // in the current text colour.
 const IconFours template.HTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.2" fill="currentColor"/><circle cx="17" cy="7" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="7" cy="17" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="17" r="4.2" fill="currentColor"/></svg>`
 
+// IconPlay is the symbol of playing together: a die in the current text
+// colour.
+const IconPlay template.HTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8.5" cy="8.5" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.7" fill="currentColor"/></svg>`
+
 // IconCode is the symbol of the code-breaking game: a padlock in the
 // current text colour.
 const IconCode template.HTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4.5" y="10.5" width="15" height="10" rx="2.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10.5V7.5a4 4 0 018 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15.2" r="1.7" fill="currentColor"/></svg>`
@@ -110,13 +114,13 @@ const (
 
 var page = template.Must(template.New("chat").Funcs(template.FuncMap{
 	"icon": func(name string) template.HTML {
-		return map[string]template.HTML{"back": iconBack, "flag": iconFlag, "send": iconSend, "down": iconDown, "fours": IconFours, "code": IconCode}[name]
+		return map[string]template.HTML{"back": iconBack, "flag": iconFlag, "send": iconSend, "down": iconDown, "play": IconPlay}[name]
 	},
 }).Parse(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>Yapuno – {{.Peer}}</title><style>{{.CSS}}</style></head><body>
 <div class="yp-chat{{if .Threads}} yp-split{{end}}" id="yp-chat" data-yp-skin="{{.Skin}}" data-conversation="{{.Conversation}}" data-csrf="{{.CSRF}}" data-last-seq="{{.LastSeq}}" data-base="{{.Path}}/messages" data-home="{{.Home}}">
 {{if .Threads}}<nav class="yp-side" aria-label="Chats">{{range $i, $g := .Threads}}<p class="yp-group" id="yp-group-{{$i}}">{{$g.Title}}</p><ul aria-labelledby="yp-group-{{$i}}">{{range $g.Threads}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Figure}}<span>{{.Name}}{{if .Detail}}<small>{{.Detail}}</small>{{end}}</span></a></li>{{end}}</ul>{{end}}</nav>
 {{end}}<main class="yp-pane">
-<div class="yp-top"><header class="yp-head"><a class="yp-back" href="{{.Home}}" aria-label="{{.HomeLabel}}">{{icon "back"}}</a>{{.PeerFigure}}<div class="yp-peer"><h1>{{.Peer}}</h1><p>{{.Subtitle}}</p></div>{{if .PlayHref}}<a class="yp-icon" href="{{.PlayHref}}" aria-label="{{.PlayLabel}}"><span class="yp-glyph" aria-hidden="true">♞&#xFE0E;</span><span class="yp-label">Schach</span></a>{{end}}{{if .FoursHref}}<a class="yp-icon" href="{{.FoursHref}}" aria-label="{{.FoursLabel}}">{{icon "fours"}}<span class="yp-label">Vier gewinnt</span></a>{{end}}{{if .CodeHref}}<a class="yp-icon" href="{{.CodeHref}}" aria-label="{{.CodeLabel}}">{{icon "code"}}<span class="yp-label">Codeknacker</span></a>{{end}}{{if .SafetyHref}}<a class="yp-help" href="{{.SafetyHref}}" aria-label="{{.SafetyLabel}}">{{icon "flag"}}<span class="yp-label">{{.SafetyText}}</span></a>{{end}}</header>
+<div class="yp-top"><header class="yp-head"><a class="yp-back" href="{{.Home}}" aria-label="{{.HomeLabel}}">{{icon "back"}}</a>{{.PeerFigure}}<div class="yp-peer"><h1>{{.Peer}}</h1><p>{{.Subtitle}}</p></div>{{if .PlayHref}}<a class="yp-icon" href="{{.PlayHref}}" aria-label="{{.PlayLabel}}">{{icon "play"}}<span class="yp-label">Spielen</span></a>{{end}}{{if .SafetyHref}}<a class="yp-help" href="{{.SafetyHref}}" aria-label="{{.SafetyLabel}}">{{icon "flag"}}<span class="yp-label">{{.SafetyText}}</span></a>{{end}}</header>
 <p class="yp-banner" id="yp-banner" role="{{if .Alert}}alert{{else}}status{{end}}"{{if not .Alert}} hidden{{end}}>{{.Alert}}</p></div>
 <ol class="yp-list" id="yp-messages" aria-label="Nachrichten">{{range .Entries}}{{if .NewDay}}<li class="yp-day" data-day="{{.Day}}"><span>{{.DayLabel}}</span></li>{{end}}<li class="yp-msg {{if .Mine}}yp-mine{{else}}yp-theirs{{end}}" data-seq="{{.Seq}}"><p class="yp-text">{{.Body}}</p><p class="yp-meta"><time datetime="{{.ISO}}">{{.Clock}}</time>{{if .Mine}}<span class="yp-tick" aria-hidden="true">✓</span><span class="yp-sr">Gesendet</span>{{end}}</p></li>{{else}}<li class="yp-empty">Noch keine Nachrichten. Schreib die erste!</li>{{end}}</ol>
 <form class="yp-compose" id="yp-compose" method="post" action="{{.Path}}/send"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="client_id" value="{{.ClientID}}"><label class="yp-sr" for="yp-body">Nachricht an {{.Peer}}</label><textarea id="yp-body" name="body" rows="1" required maxlength="1000" autocomplete="off" enterkeyhint="send" placeholder="Nachricht">{{.Draft}}</textarea><button class="yp-send" type="submit">{{icon "send"}}<span class="yp-sr">Senden</span></button><button class="yp-jump" id="yp-jump" type="button" hidden aria-label="Zu den neusten Nachrichten">{{icon "down"}}<span class="yp-unread" id="yp-unread" hidden></span></button></form>
@@ -198,13 +202,9 @@ type Page struct {
 	Conversation, CSRF, ClientID, Alert, Draft string
 	// SafetyHref adds a link to block or report; empty means none.
 	SafetyHref, SafetyLabel, SafetyText string
-	// PlayHref adds a link to chess with the other participant; empty means
-	// none. Callers set it only while the two may play right now.
+	// PlayHref adds a link to the games with the other participant; empty
+	// means none. Callers set it only while the two may play right now.
 	PlayHref, PlayLabel string
-	// FoursHref adds a link to four in a row, on the same terms.
-	FoursHref, FoursLabel string
-	// CodeHref adds a link to the code-breaking game, on the same terms.
-	CodeHref, CodeLabel string
 	LastSeq             uint64
 	Messages            []Message
 	// Threads are the reader's own conversations, including this one. The
