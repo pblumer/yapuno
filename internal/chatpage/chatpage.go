@@ -27,14 +27,16 @@ var JS []byte
 var UtilsJS []byte
 
 const pageCSS = `body{margin:0}
-.yp-chat{box-sizing:border-box;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;background-color:var(--yp-bg);background-image:var(--yp-wallpaper);background-size:var(--yp-wallpaper-size);color:var(--yp-text);font-family:var(--yp-font-body);font-size:var(--yp-font-size);line-height:1.4}
+.yp-chat{--yp-chat-side:calc(50% - 20rem);box-sizing:border-box;background-color:var(--yp-bg);background-image:var(--yp-wallpaper);background-size:var(--yp-wallpaper-size);color:var(--yp-text);font-family:var(--yp-font-body);font-size:var(--yp-font-size);line-height:1.4}
 .yp-chat *{box-sizing:border-box}
+.yp-pane{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.yp-side{display:none}
 .yp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .yp-top{position:sticky;top:0;z-index:2}
 .yp-head,.yp-compose{background:var(--yp-surface)}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) and (background:color-mix(in srgb,red 50%,transparent)){.yp-head,.yp-compose{background:color-mix(in srgb,var(--yp-surface) 86%,transparent);-webkit-backdrop-filter:saturate(180%) blur(18px);backdrop-filter:saturate(180%) blur(18px)}}
 @media (prefers-reduced-transparency:reduce){.yp-head,.yp-compose{background:var(--yp-surface);-webkit-backdrop-filter:none;backdrop-filter:none}}
-.yp-head{display:flex;align-items:center;gap:.35rem;padding:.3rem max(.5rem,env(safe-area-inset-right)) .3rem max(.25rem,env(safe-area-inset-left));padding-top:max(.3rem,env(safe-area-inset-top));border-bottom:1px solid var(--yp-line)}
+.yp-head{display:flex;align-items:center;gap:.35rem;padding:.3rem max(.5rem,env(safe-area-inset-right),var(--yp-chat-side)) .3rem max(.25rem,env(safe-area-inset-left),var(--yp-chat-side));padding-top:max(.3rem,env(safe-area-inset-top));border-bottom:1px solid var(--yp-line)}
 .yp-head>svg{flex:none;width:40px;height:40px;border-radius:50%}
 .yp-peer{flex:1;min-width:0;padding-left:.15rem}
 .yp-peer h1{font-family:var(--yp-font-heading);font-size:1.05rem;line-height:1.25;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -51,8 +53,8 @@ const pageCSS = `body{margin:0}
 .yp-glyph{font-size:1.35rem;line-height:1}
 .yp-back:active,.yp-icon:active,.yp-help:active,.yp-send:active,.yp-jump:active{transform:scale(.94)}
 @media (min-width:480px){.yp-icon{padding:0 .8rem 0 .6rem}.yp-icon .yp-label{display:inline}}
-.yp-banner{margin:0;padding:.6rem .9rem;background:var(--yp-surface);border-bottom:2px solid var(--yp-danger-text);font-weight:700}
-.yp-list{flex:1;list-style:none;margin:0;padding:.75rem max(.6rem,env(safe-area-inset-right)) 1rem max(.6rem,env(safe-area-inset-left));display:flex;flex-direction:column;gap:.45rem}
+.yp-banner{margin:0;padding:.6rem .9rem;padding-inline:max(.9rem,var(--yp-chat-side));background:var(--yp-surface);border-bottom:2px solid var(--yp-danger-text);font-weight:700}
+.yp-list{flex:1;list-style:none;margin:0;padding:.75rem max(.6rem,env(safe-area-inset-right),var(--yp-chat-side)) 1rem max(.6rem,env(safe-area-inset-left),var(--yp-chat-side));display:flex;flex-direction:column;gap:.45rem}
 .yp-msg{position:relative;max-width:min(82%,36rem);padding:.4rem .6rem .35rem .7rem;border-radius:min(var(--yp-bubble-radius),18px);border:var(--yp-bubble-border);box-shadow:var(--yp-bubble-shadow);overflow-wrap:anywhere}
 .yp-mine{align-self:flex-end;background:var(--yp-own-bubble);color:var(--yp-on-own-bubble);border-top-right-radius:4px}
 .yp-theirs{align-self:flex-start;background:var(--yp-other-bubble);color:var(--yp-on-other-bubble);border-top-left-radius:4px}
@@ -64,16 +66,29 @@ const pageCSS = `body{margin:0}
 .yp-day{align-self:center;margin:.6rem 0 .3rem;padding:.3rem .8rem;border-radius:999px;background:var(--yp-surface);border:1px solid var(--yp-line);color:var(--yp-text);font-size:.78rem;font-weight:700}
 .yp-empty{align-self:center;margin:auto 0;color:var(--yp-text-muted);text-align:center}
 .yp-retry{display:block;clear:both;margin:.45rem 0 .1rem auto;min-height:44px;padding:.4rem 1rem;border:0;border-radius:999px;background:var(--yp-bg);color:var(--yp-text);font:inherit;font-size:.9rem;font-weight:700;cursor:pointer}
-.yp-compose{position:sticky;bottom:0;z-index:2;display:flex;gap:.5rem;align-items:flex-end;padding:.45rem max(.6rem,env(safe-area-inset-right)) max(.45rem,env(safe-area-inset-bottom)) max(.6rem,env(safe-area-inset-left));border-top:1px solid var(--yp-line)}
+.yp-compose{position:sticky;bottom:0;z-index:2;display:flex;gap:.5rem;align-items:flex-end;padding:.45rem max(.6rem,env(safe-area-inset-right),var(--yp-chat-side)) max(.45rem,env(safe-area-inset-bottom)) max(.6rem,env(safe-area-inset-left),var(--yp-chat-side));border-top:1px solid var(--yp-line)}
 .yp-compose textarea{flex:1;min-width:0;min-height:48px;max-height:9rem;padding:.7rem 1.05rem;border:1px solid var(--yp-text-muted);border-radius:24px;background:var(--yp-bg);color:var(--yp-text);font:inherit;line-height:1.35;resize:none;field-sizing:content}
 .yp-send{flex:none;display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:var(--yp-accent);color:var(--yp-on-accent);cursor:pointer}
 .yp-send svg{width:22px;height:22px;margin-left:3px}
-.yp-jump{position:absolute;right:max(.75rem,env(safe-area-inset-right));bottom:calc(100% + .75rem);display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid var(--yp-line);border-radius:50%;background:var(--yp-surface);color:var(--yp-text);box-shadow:0 2px 8px rgb(0 0 0 / .18);cursor:pointer}
+.yp-jump{position:absolute;right:max(.75rem,env(safe-area-inset-right),var(--yp-chat-side));bottom:calc(100% + .75rem);display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid var(--yp-line);border-radius:50%;background:var(--yp-surface);color:var(--yp-text);box-shadow:0 2px 8px rgb(0 0 0 / .18);cursor:pointer}
 .yp-jump[hidden]{display:none}
 .yp-jump svg{width:22px;height:22px}
 .yp-unread{position:absolute;top:-7px;right:-5px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--yp-badge);color:var(--yp-on-badge);font-size:.72rem;font-weight:800;line-height:22px;text-align:center}
 .yp-chat :disabled{opacity:.55;cursor:not-allowed}
 .yp-help:focus-visible,.yp-icon:focus-visible,.yp-back:focus-visible,.yp-send:focus-visible,.yp-jump:focus-visible,.yp-retry:focus-visible,.yp-compose textarea:focus-visible{outline:3px solid var(--yp-focus);outline-offset:2px}
+@media (min-width:60rem){
+.yp-split{display:grid;grid-template-columns:18rem minmax(0,1fr)}
+.yp-split .yp-side{display:block;position:sticky;top:0;align-self:start;height:100vh;height:100dvh;overflow-y:auto;padding:1rem .75rem;background:var(--yp-surface);border-right:1px solid var(--yp-line)}
+.yp-group{margin:1.2rem 0 .4rem;padding:0 .6rem;font-size:.8rem;font-weight:700;color:var(--yp-text-muted)}
+.yp-group:first-child{margin-top:0}
+.yp-side ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.25rem}
+.yp-side a{display:flex;align-items:center;gap:.6rem;min-height:48px;padding:.35rem .6rem;border:2px solid transparent;border-radius:var(--yp-radius);color:var(--yp-text);font-weight:600;text-decoration:none;overflow-wrap:anywhere}
+.yp-side a[aria-current]{border-color:var(--yp-accent-text);background:var(--yp-bg);font-weight:800}
+.yp-side svg{flex:none;width:36px;height:36px}
+.yp-side span{min-width:0}
+.yp-side small{display:block;font-size:.8rem;font-weight:400;color:var(--yp-text-muted)}
+.yp-side a:focus-visible{outline:3px solid var(--yp-focus);outline-offset:2px}
+}
 @media (prefers-reduced-motion:reduce){.yp-back,.yp-icon,.yp-help,.yp-send,.yp-jump,.yp-retry{transition:none}.yp-back:active,.yp-icon:active,.yp-help:active,.yp-send:active,.yp-jump:active{transform:none}}
 `
 
@@ -90,12 +105,14 @@ var page = template.Must(template.New("chat").Funcs(template.FuncMap{
 		return map[string]template.HTML{"back": iconBack, "flag": iconFlag, "send": iconSend, "down": iconDown}[name]
 	},
 }).Parse(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>Yapuno – {{.Peer}}</title><style>{{.CSS}}</style></head><body>
-<main class="yp-chat" id="yp-chat" data-yp-skin="{{.Skin}}" data-conversation="{{.Conversation}}" data-csrf="{{.CSRF}}" data-last-seq="{{.LastSeq}}" data-base="{{.Path}}/messages" data-home="{{.Home}}">
+<div class="yp-chat{{if .Threads}} yp-split{{end}}" id="yp-chat" data-yp-skin="{{.Skin}}" data-conversation="{{.Conversation}}" data-csrf="{{.CSRF}}" data-last-seq="{{.LastSeq}}" data-base="{{.Path}}/messages" data-home="{{.Home}}">
+{{if .Threads}}<nav class="yp-side" aria-label="Chats">{{range $i, $g := .Threads}}<p class="yp-group" id="yp-group-{{$i}}">{{$g.Title}}</p><ul aria-labelledby="yp-group-{{$i}}">{{range $g.Threads}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Figure}}<span>{{.Name}}{{if .Detail}}<small>{{.Detail}}</small>{{end}}</span></a></li>{{end}}</ul>{{end}}</nav>
+{{end}}<main class="yp-pane">
 <div class="yp-top"><header class="yp-head"><a class="yp-back" href="{{.Home}}" aria-label="{{.HomeLabel}}">{{icon "back"}}</a>{{.PeerFigure}}<div class="yp-peer"><h1>{{.Peer}}</h1><p>{{.Subtitle}}</p></div>{{if .PlayHref}}<a class="yp-icon" href="{{.PlayHref}}" aria-label="{{.PlayLabel}}"><span class="yp-glyph" aria-hidden="true">♞&#xFE0E;</span><span class="yp-label">Schach</span></a>{{end}}{{if .SafetyHref}}<a class="yp-help" href="{{.SafetyHref}}" aria-label="{{.SafetyLabel}}">{{icon "flag"}}<span class="yp-label">{{.SafetyText}}</span></a>{{end}}</header>
 <p class="yp-banner" id="yp-banner" role="{{if .Alert}}alert{{else}}status{{end}}"{{if not .Alert}} hidden{{end}}>{{.Alert}}</p></div>
 <ol class="yp-list" id="yp-messages" aria-label="Nachrichten">{{range .Entries}}{{if .NewDay}}<li class="yp-day" data-day="{{.Day}}"><span>{{.DayLabel}}</span></li>{{end}}<li class="yp-msg {{if .Mine}}yp-mine{{else}}yp-theirs{{end}}" data-seq="{{.Seq}}"><p class="yp-text">{{.Body}}</p><p class="yp-meta"><time datetime="{{.ISO}}">{{.Clock}}</time>{{if .Mine}}<span class="yp-tick" aria-hidden="true">✓</span><span class="yp-sr">Gesendet</span>{{end}}</p></li>{{else}}<li class="yp-empty">Noch keine Nachrichten. Schreib die erste!</li>{{end}}</ol>
 <form class="yp-compose" id="yp-compose" method="post" action="{{.Path}}/send"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="client_id" value="{{.ClientID}}"><label class="yp-sr" for="yp-body">Nachricht an {{.Peer}}</label><textarea id="yp-body" name="body" rows="1" required maxlength="1000" autocomplete="off" enterkeyhint="send" placeholder="Nachricht">{{.Draft}}</textarea><button class="yp-send" type="submit">{{icon "send"}}<span class="yp-sr">Senden</span></button><button class="yp-jump" id="yp-jump" type="button" hidden aria-label="Zu den neusten Nachrichten">{{icon "down"}}<span class="yp-unread" id="yp-unread" hidden></span></button></form>
-</main>
+</main></div>
 <script src="{{.Assets}}/chat-utils.js" defer></script>
 <script src="{{.Assets}}/chat.js" defer></script>
 </body></html>`))
@@ -135,6 +152,25 @@ func entries(messages []Message) []entry {
 	return out
 }
 
+// Thread is one of the reader's conversations in the list that a wide
+// screen shows beside the open one. Figure MUST be trusted markup from
+// appearance.FigureSVG or empty.
+type Thread struct {
+	// Name is who the conversation is with; Detail may say more about them.
+	Name, Detail string
+	// Href is that conversation's page.
+	Href   string
+	Figure template.HTML
+	// Current marks the conversation this page shows.
+	Current bool
+}
+
+// ThreadGroup is a titled part of that list. Empty groups are not shown.
+type ThreadGroup struct {
+	Title   string
+	Threads []Thread
+}
+
 // Page is everything one conversation page shows. All text is escaped by
 // the template; PeerFigure MUST be trusted markup from appearance.FigureSVG.
 type Page struct {
@@ -159,6 +195,10 @@ type Page struct {
 	PlayHref, PlayLabel string
 	LastSeq             uint64
 	Messages            []Message
+	// Threads are the reader's own conversations, including this one. The
+	// caller lists only what it would show the reader on its overview. They
+	// are displayed on wide screens only; empty means no list.
+	Threads []ThreadGroup
 }
 
 // Render writes the page. It writes nothing when it returns an error.
@@ -170,14 +210,21 @@ func Render(w http.ResponseWriter, status int, p Page) error {
 		return err
 	}
 	decls := strings.TrimSuffix(strings.TrimPrefix(tokens, ":root{"), "}")
+	var threads []ThreadGroup
+	for _, g := range p.Threads {
+		if len(g.Threads) > 0 {
+			threads = append(threads, g)
+		}
+	}
 	var out bytes.Buffer
 	if err := page.Execute(&out, struct {
 		Page
 		Skin    string
 		Entries []entry
+		Threads []ThreadGroup
 		// Validated first-party skin tokens and fixed component rules only.
 		CSS template.CSS
-	}{Page: p, Skin: def.ID, Entries: entries(p.Messages), CSS: template.CSS(fontassets.FaceCSS(def.Typography.Heading, def.Typography.Body) + ".yp-chat{" + decls + "}\n" + pageCSS)}); err != nil {
+	}{Page: p, Skin: def.ID, Entries: entries(p.Messages), Threads: threads, CSS: template.CSS(fontassets.FaceCSS(def.Typography.Heading, def.Typography.Body) + ".yp-chat{" + decls + "}\n" + pageCSS)}); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
