@@ -172,7 +172,7 @@ func TestHeaderAndBannerStayPinnedWhileTheHistoryScrolls(t *testing.T) {
 		t.Fatalf("header and banner must sit in the pinned top region before the list: %d %d %d %d", top, head, banner, list)
 	}
 	style := body[strings.Index(body, "<style>"):strings.Index(body, "</style>")]
-	for _, rule := range []string{".yp-top{position:sticky;top:0;", ".yp-compose{position:sticky;bottom:0;"} {
+	for _, rule := range []string{".yp-top{position:sticky;top:0;", ".yp-compose{position:sticky;bottom:var(--yp-keyboard,0px);"} {
 		if !strings.Contains(style, rule) {
 			t.Errorf("style lacks %q", rule)
 		}
@@ -221,5 +221,31 @@ func TestPlayLinkInTheHeader(t *testing.T) {
 	_, body := render(t, Page{Peer: "Bea", PlayHref: "/child/together/abc", PlayLabel: "Mit Bea spielen", Path: "/child/chat/x", Assets: "/child", Home: "/child"})
 	if !strings.Contains(body, `href="/child/together/abc" aria-label="Mit Bea spielen"><svg`) || !strings.Contains(body, `<span class="yp-label">Spielen</span>`) {
 		t.Fatal("play link missing")
+	}
+}
+
+// An on-screen keyboard that covers the page instead of resizing it must not
+// cover the compose field: the script measures the visible area and the page
+// keeps the bar, and room for the newest messages, above what is hidden.
+func TestTheComposeFieldStaysAboveAnOnScreenKeyboard(t *testing.T) {
+	_, body := render(t, Page{Peer: "Alex", Home: "/child", HomeLabel: "Zurück", Path: "/child/chat/x", Assets: "/child"})
+	style := body[strings.Index(body, "<style>"):strings.Index(body, "</style>")]
+	for _, rule := range []string{".yp-compose{position:sticky;bottom:var(--yp-keyboard,0px);", "\n.yp-pane{min-height:100vh;min-height:100dvh;padding-bottom:var(--yp-keyboard,0px);"} {
+		if !strings.Contains(style, rule) {
+			t.Errorf("style lacks %q", rule)
+		}
+	}
+	// Without the script nothing sets the inset, so the page is as before.
+	if strings.Contains(body, "--yp-keyboard:") {
+		t.Error("the page must not set an inset itself")
+	}
+	script := string(JS)
+	for _, want := range []string{"window.visualViewport", "chat.keyboardInset(", `root.style.setProperty("--yp-keyboard"`} {
+		if !strings.Contains(script, want) {
+			t.Errorf("script lacks %q", want)
+		}
+	}
+	if !strings.Contains(string(UtilsJS), "function keyboardInset(") {
+		t.Error("helper missing")
 	}
 }

@@ -29,7 +29,7 @@ var UtilsJS []byte
 const pageCSS = `body{margin:0}
 .yp-chat{--yp-chat-side:calc(50% - 20rem);box-sizing:border-box;background-color:var(--yp-bg);background-image:var(--yp-wallpaper);background-size:var(--yp-wallpaper-size);color:var(--yp-text);font-family:var(--yp-font-body);font-size:var(--yp-font-size);line-height:1.4}
 .yp-chat *{box-sizing:border-box}
-.yp-pane{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.yp-pane{min-height:100vh;min-height:100dvh;padding-bottom:var(--yp-keyboard,0px);display:flex;flex-direction:column}
 .yp-side{display:none}
 .yp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .yp-top{position:sticky;top:0;z-index:2}
@@ -66,7 +66,7 @@ const pageCSS = `body{margin:0}
 .yp-day{align-self:center;margin:.6rem 0 .3rem;padding:.3rem .8rem;border-radius:999px;background:var(--yp-surface);border:1px solid var(--yp-line);color:var(--yp-text);font-size:.78rem;font-weight:700}
 .yp-empty{align-self:center;margin:auto 0;color:var(--yp-text-muted);text-align:center}
 .yp-retry{display:block;clear:both;margin:.45rem 0 .1rem auto;min-height:44px;padding:.4rem 1rem;border:0;border-radius:999px;background:var(--yp-bg);color:var(--yp-text);font:inherit;font-size:.9rem;font-weight:700;cursor:pointer}
-.yp-compose{position:sticky;bottom:0;z-index:2;display:flex;gap:.5rem;align-items:flex-end;padding:.45rem max(.6rem,env(safe-area-inset-right),var(--yp-chat-side)) max(.45rem,env(safe-area-inset-bottom)) max(.6rem,env(safe-area-inset-left),var(--yp-chat-side));border-top:1px solid var(--yp-line)}
+.yp-compose{position:sticky;bottom:var(--yp-keyboard,0px);z-index:2;display:flex;gap:.5rem;align-items:flex-end;padding:.45rem max(.6rem,env(safe-area-inset-right),var(--yp-chat-side)) max(.45rem,env(safe-area-inset-bottom)) max(.6rem,env(safe-area-inset-left),var(--yp-chat-side));border-top:1px solid var(--yp-line)}
 .yp-compose textarea{flex:1;min-width:0;min-height:48px;max-height:9rem;padding:.7rem 1.05rem;border:1px solid var(--yp-text-muted);border-radius:24px;background:var(--yp-bg);color:var(--yp-text);font:inherit;line-height:1.35;resize:none;field-sizing:content}
 .yp-send{flex:none;display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:var(--yp-accent);color:var(--yp-on-accent);cursor:pointer}
 .yp-send svg{width:22px;height:22px;margin-left:3px}

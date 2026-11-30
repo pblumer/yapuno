@@ -112,7 +112,25 @@
     return !(rest > 160);
   }
 
-  const api = {MAX_CHARS, clientId, prepare, outcome, statusText, unseen, clock, pollDelay, dayKey, dayLabel, nearEnd};
+  // How far the compose bar must stay above the edge it sticks to, in whole
+  // pixels, so that it ends where the visible area ends. An on-screen
+  // keyboard that covers the page instead of resizing it leaves that edge
+  // under the keyboard.
+  //   current     the inset in effect when the bar was measured
+  //   barBottom   the bar's bottom edge, from the top of the layout viewport
+  //   viewBottom  the visible area's bottom edge, in the same coordinates
+  //   scale       pinch zoom; a reader who zoomed in moves the view themselves
+  function keyboardInset(current, barBottom, viewBottom, scale) {
+    for (const n of [current, barBottom, viewBottom, scale]) {
+      if (typeof n !== "number" || !Number.isFinite(n)) return 0;
+    }
+    if (Math.abs(scale - 1) > 0.01) return 0;
+    const inset = Math.round(current + barBottom - viewBottom);
+    // Up to two pixels are rounding on fractional screens, not a keyboard.
+    return inset > 2 ? inset : 0;
+  }
+
+  const api = {MAX_CHARS, clientId, prepare, outcome, statusText, unseen, clock, pollDelay, dayKey, dayLabel, nearEnd, keyboardInset};
   root.YapunoChat = api;
   if (typeof module === "object" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
