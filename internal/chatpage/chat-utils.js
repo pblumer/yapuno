@@ -78,7 +78,41 @@
     return Math.min(3000 * Math.pow(2, n), 30000);
   }
 
-  const api = {MAX_CHARS, clientId, prepare, outcome, statusText, unseen, clock, pollDelay};
+  function pad(n) { return String(n).padStart(2, "0"); }
+
+  // The reader's local calendar day of a timestamp, as "YYYY-MM-DD".
+  function dayKey(iso) {
+    const date = new Date(iso);
+    if (!iso || Number.isNaN(date.getTime())) return "";
+    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
+  }
+
+  const WEEKDAYS = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
+
+  // Separator text for a day key, relative to now: "Heute", "Gestern", the
+  // weekday within the last week, otherwise the date.
+  function dayLabel(key, now) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof key === "string" ? key : "");
+    if (!m) return "";
+    const day = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    const ref = now instanceof Date ? now : new Date();
+    const today = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
+    // Rounding absorbs daylight-saving shifts of one hour.
+    const ago = Math.round((today - day) / 86400000);
+    if (ago === 0) return "Heute";
+    if (ago === 1) return "Gestern";
+    if (ago > 1 && ago < 7) return WEEKDAYS[day.getDay()];
+    return m[3] + "." + m[2] + "." + m[1];
+  }
+
+  // Whether the reader is close enough to the newest message that new ones
+  // should scroll into view instead of being announced by the jump button.
+  function nearEnd(scrollHeight, scrollTop, viewHeight) {
+    const rest = Number(scrollHeight) - Number(scrollTop) - Number(viewHeight);
+    return !(rest > 160);
+  }
+
+  const api = {MAX_CHARS, clientId, prepare, outcome, statusText, unseen, clock, pollDelay, dayKey, dayLabel, nearEnd};
   root.YapunoChat = api;
   if (typeof module === "object" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
