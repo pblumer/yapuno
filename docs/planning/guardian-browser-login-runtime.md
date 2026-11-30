@@ -63,8 +63,10 @@ yapuno.example.org {
 }
 ```
 
-Open `https://yapuno.example.org/login`, submit the provisioned email,
-follow the link received by email and confirm the login. After authentication,
+Open `https://yapuno.example.org/login` and choose **Passwort vergessen oder
+noch keines?**. Submit the provisioned email, follow the link received by email
+and choose a password; this signs you in. From then on sign in with address and
+password ([password sign-in](guardian-password-sign-in.md)). After authentication,
 `/family` renders the family and lets the authorized guardian rename their
 synthetic child profile. Do **not** attempt to use the loopback `http://`
 endpoint as a browser login: the `__Host-` session cookie requires HTTPS.
@@ -82,8 +84,8 @@ endpoint as a browser login: the `__Host-` session cookie requires HTTPS.
   implemented and ambiguous email mappings are rejected.
 - SMTP is authenticated with TLS 1.2+ and certificate verification; plaintext
   or opportunistic STARTTLS transport is not supported by this implementation.
-- Session cookies are Secure/HttpOnly/SameSite=Strict; login links are
-  short-lived and single-use. HTTPS host matching rejects host-header poisoning.
+- Session cookies are Secure/HttpOnly/SameSite=Strict; password links are
+  short-lived and single-use. Passwords are stored as Argon2id hashes only. HTTPS host matching rejects host-header poisoning.
 - HTTP routes remain limited to guardian login and family profile operations.
   There are no child accounts, device credentials, contact approvals or
   messaging endpoints in this runtime.

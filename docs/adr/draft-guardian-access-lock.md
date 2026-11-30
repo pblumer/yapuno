@@ -6,7 +6,7 @@
 - **Deciders:** maintainers
 
 ## Context and problem statement
-Guardians sign in with a one-time link sent by e-mail ([passwordless e-mail ADR draft](draft-guardian-passwordless-email.md)). A guardian session can pair child devices, approve contacts and lock devices. Until now a guardian could not even sign out, and nothing could be done about a lost guardian device except waiting for the 30-minute session to expire.
+Guardians sign in with a one-time link sent by e-mail ([passwordless e-mail ADR draft](draft-guardian-passwordless-email.md)). *Since the [password sign-in ADR draft](draft-guardian-password-sign-in.md) they sign in with a password and use the link to choose one; a lock refuses both.* A guardian session can pair child devices, approve contacts and lock devices. Until now a guardian could not even sign out, and nothing could be done about a lost guardian device except waiting for the 30-minute session to expire.
 
 The mailbox is the credential. If a lost device also gives access to the mailbox, ending sessions is useless: the holder requests a new link. Issue [#2](https://github.com/pblumer/yapuno/issues/2) asks for revocation; the accepted [equal guardian rights decision](guardian-equal-rights.md) requires that high-risk operations come with notification and anti-lockout safeguards and never create a primary guardian.
 

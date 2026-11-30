@@ -16,7 +16,7 @@ func TestRemoveTenantDeletesTheIdentitiesOfThatFamilyOnly(t *testing.T) {
 	d, path := writable(t, families)
 	ctx := context.Background()
 	for _, g := range [][3]string{{"albert@example.org", "albert", "family-a"}, {"bruno@example.org", "bruno", "family-b"}, {"zoe@example.org", "anna", "family-z"}} {
-		if err := d.Register(g[0], g[1], g[2]); err != nil {
+		if err := d.Register(g[0], g[1], g[2], ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -51,7 +51,7 @@ func TestRemoveTenantDeletesTheIdentitiesOfThatFamilyOnly(t *testing.T) {
 		t.Fatalf("file: %v %s", info.Mode(), raw)
 	}
 	// The address registers again, as a different guardian.
-	if err := d.Register("anna@example.org", "anna-new", "family-n"); err != nil {
+	if err := d.Register("anna@example.org", "anna-new", "family-n", ""); err != nil {
 		t.Fatalf("freed address: %v", err)
 	}
 	if removed, err := d.RemoveTenant("family-a"); err != nil || removed != 0 {
@@ -90,7 +90,7 @@ func TestRemovalsAndRegistrationsDoNotLoseEachOther(t *testing.T) {
 		wg.Add(2)
 		go func(i int) {
 			defer wg.Done()
-			_ = d.Register("new"+string(rune('a'+i))+"@example.org", "g"+string(rune('a'+i)), "family-n")
+			_ = d.Register("new"+string(rune('a'+i))+"@example.org", "g"+string(rune('a'+i)), "family-n", "")
 		}(i)
 		go func() {
 			defer wg.Done()

@@ -85,12 +85,12 @@ var securityPage = template.Must(template.New("security").Parse(securityHead + `
 <p class="yp-muted">Beendet die Anmeldung in diesem Browser.</p>
 <form method="post" action="/family/security/logout"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><button class="yp-primary" type="submit">Abmelden</button></form></section>
 <section aria-labelledby="yp-everywhere"><h2 id="yp-everywhere">Überall abmelden</h2>
-<p class="yp-muted">Beendet alle deine Anmeldungen auf allen Geräten und macht noch nicht benutzte Anmeldelinks ungültig. Du kannst dich danach wieder anmelden. Das kann auch, wer Zugriff auf dein E-Mail-Postfach hat.</p>
+<p class="yp-muted">Beendet alle deine Anmeldungen auf allen Geräten und macht noch nicht benutzte Links zum Festlegen des Passworts ungültig. Du kannst dich danach mit deinem Passwort wieder anmelden. Das kann auch, wer dein Passwort kennt oder Zugriff auf dein E-Mail-Postfach hat. Kennt jemand dein Passwort, lege über «Passwort vergessen» ein neues fest; auch das meldet dich überall sonst ab.</p>
 <form method="post" action="/family/security/logout-all"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><label class="yp-check"><input type="checkbox" name="confirm" value="yes" required> <span>Alle meine Anmeldungen beenden.</span></label><button class="yp-secondary" type="submit">Überall abmelden</button></form></section>
 <section aria-labelledby="yp-lock"><h2 id="yp-lock">Gerät oder Postfach in fremden Händen?</h2>
 {{if .LockEnabled}}<p class="yp-muted">Sperre deinen Zugang, wenn dein Gerät verloren ging und jemand an dein E-Mail-Postfach kommen könnte.</p>
 <ul class="yp-facts">
-<li>Alle deine Anmeldungen enden sofort, und es werden keine Anmeldelinks mehr an deine Adresse verschickt.</li>
+<li>Alle deine Anmeldungen enden sofort. Auch dein richtiges Passwort meldet niemanden mehr an, und es werden keine Links mehr an deine Adresse verschickt.</li>
 <li>Die anderen Elternteile deiner Kinder erhalten eine E-Mail, damit sie Geräte und Kontakte prüfen können.</li>
 <li>Deine Kinder können weiter schreiben. Ihre Geräte bleiben verbunden, ausser du sperrst sie unten mit.</li>
 <li>Nur der Betreiber dieser Yapuno-Installation kann die Sperre wieder aufheben. Du selbst kannst das nicht.</li>
@@ -105,7 +105,7 @@ var securityPage = template.Must(template.New("security").Parse(securityHead + `
 
 var lockedPage = template.Must(template.New("locked").Parse(securityHead + `
 <h1>Dein Zugang ist gesperrt</h1>
-<p class="yp-status" role="status">Alle deine Anmeldungen sind beendet. Es werden keine Anmeldelinks mehr an deine Adresse verschickt.</p>
+<p class="yp-status" role="status">Alle deine Anmeldungen sind beendet. Auch dein Passwort meldet niemanden mehr an, und es werden keine Links mehr an deine Adresse verschickt.</p>
 <section aria-labelledby="yp-done"><h2 id="yp-done">Was geschehen ist</h2><ul class="yp-facts">
 {{if .Told}}<li>{{.Told}}</li>{{end}}
 {{if .Devices}}<li>{{.Devices}}</li>{{end}}

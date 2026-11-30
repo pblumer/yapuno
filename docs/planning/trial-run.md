@@ -32,6 +32,7 @@ All state lives in one private directory (mode `0700`). The two required files a
 | `YAPUNO_GUARDIAN_CHAT_FILE` | guardians chat with their own children and with guardians of connected families ([details](guardian-chat.md)) | |
 | `YAPUNO_GUARDIAN_NAMES_FILE` | guardians choose a name for their own children and one for other parents ([details](guardian-names.md)) | guardian chat |
 | `YAPUNO_GUARDIAN_SESSIONS_FILE` | guardians can stay signed in on a device for 30 days, also across restarts ([details](guardian-sessions.md#staying-signed-in-on-a-device-optional)) | |
+| `YAPUNO_PUSH_KEY_FILE`, `YAPUNO_PUSH_SUBSCRIPTIONS_FILE` | content-free notifications to children's devices ([details](web-push.md)) | pairing and a chat; key from `yapuno-pushkey` |
 | `YAPUNO_SIGNUP_FILE` | optional: families register through an invitation and create child profiles ([details](invited-self-registration.md)); guardianship is then self-declared | |
 
 For the trial set all of them. `YAPUNO_SIGNUP_FILE` is the exception: set it only if further families should register themselves instead of being provisioned.
@@ -70,7 +71,7 @@ With `YAPUNO_SIGNUP_FILE` only the first family needs provisioning. Its guardian
 Note for each step: device, operating system and browser, what happened, and anything that was unclear. A step is only passed if the stated result appeared without help.
 
 ### A. Guardians and devices
-1. Each guardian requests a sign-in link, receives it and signs in. *Note how long the e-mail took and whether it landed in spam.*
+1. Each guardian opens **Passwort vergessen oder noch keines?**, receives the link, chooses a password and is signed in. Then each guardian signs out and signs in again with address and password. *Note how long the e-mail took, whether it landed in spam, and whether the phone offered to save the password.*
 2. Each guardian sees only their own child on **Familie**.
 3. Each guardian chooses a theme and figure under **Mein Look**.
 4. The child's phone opens `<host>/pair` and shows a code of six digits. The guardian opens **Geräte von …** on the child's card and types the code. The phone finishes by itself; **Yapuno öffnen** leads to **Hoi …!**. *Did anybody need help? How long did it take?*
@@ -99,7 +100,7 @@ Note for each step: device, operating system and browser, what happened, and any
 
 ### D. Guardian safety
 18. **Abmelden**, then **Überall abmelden** with a second browser signed in.
-19. Only with a second guardian or after agreeing who restores access: **Meinen Zugang sperren**. No sign-in link arrives afterwards; the other guardian receives a notice. Restore by removing the entry from the lock file ([how](guardian-account-safety.md#lifting-a-lock-operator)).
+19. Only with a second guardian or after agreeing who restores access: **Meinen Zugang sperren**. Neither the password nor a password link works afterwards; the other guardian receives a notice. Restore by removing the entry from the lock file ([how](guardian-account-safety.md#lifting-a-lock-operator)).
 
 ### E. Look and feel on the phone
 20. Portrait and landscape, with the keyboard open, with the system font size increased, and with the system set to dark mode and to reduced motion: nothing overlaps, nothing is cut off, every button can be tapped.

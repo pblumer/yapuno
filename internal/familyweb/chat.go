@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -62,10 +63,17 @@ type GuardianNames interface {
 // family by the name that guardian chose for other adults, next to how the
 // two are related. guardians may be nil.
 func NewChatPagesWithNames(auth Authenticator, chat GuardianChat, names ChildNames, guardians GuardianNames, looks AppearanceStore) (http.Handler, error) {
+	return NewChatPagesWithGames(auth, chat, names, guardians, looks, nil)
+}
+
+// NewChatPagesWithGames is NewChatPagesWithNames that links the chat with
+// one's own child to chess with that child while the two may play. games
+// may be nil.
+func NewChatPagesWithGames(auth Authenticator, chat GuardianChat, names ChildNames, guardians GuardianNames, looks AppearanceStore, games FamilyGames) (http.Handler, error) {
 	if auth == nil || chat == nil || names == nil {
 		return nil, errors.New("authenticator, chat store and child names are required")
 	}
-	h := &chatHandler{auth: auth, chat: chat, names: names, guardians: guardians, looks: looks}
+	h := &chatHandler{auth: auth, chat: chat, names: names, guardians: guardians, looks: looks, games: games}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /family/chat", h.inbox)
 	mux.HandleFunc("GET /family/chat.js", chatAsset(chatpage.JS))
@@ -83,6 +91,7 @@ type chatHandler struct {
 	names     ChildNames
 	guardians GuardianNames // nil: guardians have no names
 	looks     AppearanceStore
+	games     FamilyGames // nil: no chess link
 }
 
 // scriptHeaders is headers for the one page that runs the first-party chat
@@ -213,6 +222,7 @@ func (h *chatHandler) render(w http.ResponseWriter, r *http.Request, p Session, 
 	// The guardian's own current conversations: the open one must be among
 	// them, and a wide screen lists all of them beside it, as the overview does.
 	var about threadView
+	var thread guardianchat.Thread
 	open := false
 	list := []chatpage.ThreadGroup{{Title: "Deine Kinder"}, {Title: "Andere Eltern"}}
 	for _, t := range h.chat.Threads(actorOf(p)) {
@@ -223,7 +233,7 @@ func (h *chatHandler) render(w http.ResponseWriter, r *http.Request, p Session, 
 		}
 		group.Threads = append(group.Threads, chatpage.Thread{Name: v.Name, Detail: v.Relation, Href: "/family/chat/" + t.ID, Figure: v.Figure, Current: t.ID == id})
 		if t.ID == id {
-			about, open = v, true
+			about, thread, open = v, t, true
 		}
 	}
 	if !open {
@@ -246,6 +256,13 @@ func (h *chatHandler) render(w http.ResponseWriter, r *http.Request, p Session, 
 		Conversation: id, CSRF: p.CSRFToken, ClientID: clientID, Alert: alert, Draft: draft, Skin: "classic", Threads: list}
 	if h.looks != nil {
 		page.Skin = h.looks.Get(guardianSubject(p)).Skin
+	}
+	// The chat with one's own child links to chess with that child while the
+	// two may play; the chess page and every action authorize again.
+	if h.games != nil && thread.Kind == guardianchat.Family && thread.Peer.Kind == authz.ParticipantChild {
+		if _, _, err := h.games.GuardianLatest(principalOf(p), thread.Peer.ID); err == nil {
+			page.PlayHref, page.PlayLabel = "/family/play/"+url.PathEscape(thread.Peer.ID), "Schach mit "+about.Name
+		}
 	}
 	for _, m := range recent {
 		page.Messages = append(page.Messages, chatpage.NewMessage(m.Seq, m.From == self, m.Body, m.At))

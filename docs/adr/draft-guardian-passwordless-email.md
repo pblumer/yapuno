@@ -3,6 +3,12 @@
 Status: **Draft** — authentication method and production provider selection are
 not yet approved. This slice does not grant identities or enable a child pilot.
 
+> **Partly replaced.** Guardians now sign in with e-mail address and password; the
+> link described here only lets a guardian choose a password. See the
+> [password sign-in ADR draft](draft-guardian-password-sign-in.md). The link's
+> properties below (single use, digest storage, no consumption on GET,
+> re-check before issuing) still apply to that link.
+
 ## Context
 
 Guardians need low-friction access to family administration without children

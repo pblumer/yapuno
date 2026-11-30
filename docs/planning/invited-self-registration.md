@@ -19,10 +19,10 @@ The first family still comes from [offline provisioning](trial-run.md#provisioni
 1. A guardian opens **Familie → Eine Familie einladen** (`/family/invite`) and creates an invitation link. The link is shown once. Where contacts are switched on (`YAPUNO_CONTACTS_FILE`), the guardian must first choose **Ja, mit …** for one of their children or **Nein, nur einladen**; nothing is preselected.
 2. The guardian passes the link to another adult they know personally.
 3. That person opens the link (`/join?code=…`), enters an e-mail address and the first child's name, and confirms being the child's guardian.
-4. Yapuno sends a confirmation link (valid 10 minutes, single use). Opening it shows a page with one button; pressing it creates the family and signs the guardian in. If the invitation names a child, the page asks whether the two children may write to each other and has two buttons instead: **Familie anlegen und Kinder verbinden** and **Nur Familie anlegen**.
+4. Yapuno sends a confirmation link (valid 10 minutes, single use). Opening it shows a page that asks for the guardian's password, entered twice, and one button; pressing it creates the family and signs the guardian in. If the invitation names a child, the page asks whether the two children may write to each other and has two buttons instead: **Familie anlegen und Kinder verbinden** and **Nur Familie anlegen**.
 5. The new guardian connects a device under **Geräte von …**, adds further children under **Weiteres Kind anlegen** (`/family/children`) and can invite families as well.
 
-From then on the guardian signs in at `/login` like every other guardian.
+From then on the guardian signs in at `/login` with address and password like every other guardian ([password sign-in](guardian-password-sign-in.md)).
 
 ## What it does and does not do
 
@@ -40,7 +40,7 @@ From then on the guardian signs in at `/login` like every other guardian.
 - The application now writes `guardians.json`. **Stop the server before running `yapuno-provision -add`**, as before.
 - To stop a registered guardian, set `"active": false` on their entry in `guardians.json`; it applies at once, also to their open invitations.
 - A guardian deletes a child profile or the whole family in the application; see [deleting a child or a family](self-service-deletion.md). A single guardian cannot be removed there, and the operator has no command for it yet.
-- Put the reverse proxy's rate limit on `POST /join/request` as well as on `POST /login/request`.
+- Put the reverse proxy's rate limit on `POST /join/request` as well as on `POST /login` and `POST /login/request`.
 
 ## Known limits
 

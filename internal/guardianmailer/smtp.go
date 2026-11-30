@@ -1,4 +1,5 @@
-// Package guardianmailer delivers guardian login links over mandatory TLS.
+// Package guardianmailer delivers guardian mail (password links, registration
+// links and notices) over mandatory TLS.
 package guardianmailer
 
 import (
@@ -35,18 +36,13 @@ func New(cfg Config) (*Sender, error) {
 	return &Sender{cfg: cfg}, nil
 }
 
+// SendSignInLink sends the link with which a guardian chooses a password.
+// Never print links to logs.
 func (s *Sender) SendSignInLink(ctx context.Context, email, link string) error {
-	// Never interpolate an untrusted address into a URL; the login service
-	// generates the canonical link and we require HTTPS without CR/LF.
-	if !strings.HasPrefix(link, "https://") || strings.ContainsAny(link, "\r\n\x00") {
-		return errors.New("invalid sign-in URL")
+	message, err := passwordMail(s.cfg.From, email, link)
+	if err != nil {
+		return err
 	}
-	// ASCII only, so no RFC 2047 encoding is needed. Never print links to logs.
-	message := "From: " + s.cfg.From + "\r\nTo: " + email + "\r\nSubject: Yapuno sign-in link\r\n" +
-		"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n" +
-		"Content-Transfer-Encoding: 7bit\r\n\r\n" +
-		"Your one-time Yapuno sign-in link (valid for 10 minutes):\r\n" + link + "\r\n\r\n" +
-		"If you did not request this, ignore this message.\r\n"
 	return s.deliver(ctx, email, message)
 }
 

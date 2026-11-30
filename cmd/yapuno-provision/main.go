@@ -300,5 +300,6 @@ func runProvision(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	fmt.Fprintln(stdout, "Synthetic family provisioned. The login email remains restricted to this guardian and tenant.")
+	fmt.Fprintln(stdout, "The guardian has no password yet and chooses one at /login with \"Passwort vergessen oder noch keines?\".")
 	return 0
 }

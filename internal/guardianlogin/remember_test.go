@@ -25,6 +25,7 @@ func (s *rememberingIssuer) IssueRemembered(_ http.ResponseWriter, guardianID, t
 	if s.failLong {
 		return errors.New("disk full")
 	}
+	s.note("remembered")
 	s.remembered++
 	s.guardianID, s.tenantID = guardianID, tenantID
 	return nil
@@ -46,7 +47,7 @@ func rememberingHarness(t *testing.T) (*Handler, *sender, *rememberingIssuer) {
 	dir := &directory{principal: Principal{GuardianID: "g-1", TenantID: "t-1", Email: "parent@example.org", Active: true}}
 	mail, sessions := &sender{}, &rememberingIssuer{}
 	h, err := New(Config{Origin: "https://yapuno.example.org", Directory: dir, Sender: mail, Sessions: sessions, Now: func() time.Time { return now },
-		Remembered: sessions, RememberDays: 30, SessionMinutes: 30})
+		Passwords: dir, EndSessions: sessions, Remembered: sessions, RememberDays: 30, SessionMinutes: 30})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,9 +60,33 @@ func get(h *Handler, target string) *httptest.ResponseRecorder {
 	return w
 }
 
+// post sends a form as a page of this origin does. A link is always followed
+// with a valid new password unless the form chooses one itself: most tests
+// are about the link, not about the password.
 func post(h *Handler, target string, form url.Values) *httptest.ResponseRecorder {
+	if target == "/login/verify" && form["password"] == nil && form["password_repeat"] == nil {
+		form = cloneForm(form)
+		form.Set("password", "ein gültiges Passwort")
+		form.Set("password_repeat", "ein gültiges Passwort")
+	}
+	return postWith(h, target, form, map[string]string{"Origin": "https://yapuno.example.org"})
+}
+
+func cloneForm(form url.Values) url.Values {
+	copied := url.Values{}
+	for k, v := range form {
+		copied[k] = append([]string(nil), v...)
+	}
+	return copied
+}
+
+// postWith sends a form with exactly the given extra headers.
+func postWith(h *Handler, target string, form url.Values, headers map[string]string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodPost, "https://yapuno.example.org"+target, strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for k, v := range headers {
+		r.Header.Set(k, v)
+	}
 	w := httptest.NewRecorder()
 	h.Routes().ServeHTTP(w, r)
 	return w
@@ -77,14 +102,14 @@ func linkToken(t *testing.T, h *Handler, s *sender) string {
 	return tokenFromLink(t, s.links[before])
 }
 
-// The device that confirms the link is the one that gets the session, so
+// The device that follows the link is the one that gets the session, so
 // that is where the guardian decides to stay signed in.
 func TestTheLastStepOffersToStaySignedInOnThisDevice(t *testing.T) {
 	h, s, sessions := rememberingHarness(t)
 	token := linkToken(t, h, s)
 	page := get(h, "/login/verify?token="+token).Body.String()
 	for _, want := range []string{`<input type="checkbox" name="remember" value="yes">`, "Auf diesem Gerät 30 Tage angemeldet bleiben",
-		"das nur du benutzt", "nach 30 Minuten", "überall ab", "Jetzt anmelden"} {
+		"das nur du benutzt", "nach 30 Minuten", "überall ab", "Passwort speichern und anmelden"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("confirm page lacks %q", want)
 		}
@@ -93,12 +118,13 @@ func TestTheLastStepOffersToStaySignedInOnThisDevice(t *testing.T) {
 	if strings.Contains(page, "checked") {
 		t.Fatal("staying signed in is preselected")
 	}
-	// The first page asks for the address only.
-	if strings.Contains(get(h, "/login").Body.String(), `name="remember"`) {
-		t.Fatal("the choice is offered on the device that asks for the link")
+	// The page that asks for the link asks for the address only; the
+	// sign-in page offers the choice too, since it signs in on this device.
+	if strings.Contains(get(h, "/login/reset").Body.String(), `name="remember"`) || !strings.Contains(get(h, "/login").Body.String(), `name="remember"`) {
+		t.Fatal("the choice is offered on the wrong page")
 	}
 	w := post(h, "/login/verify", url.Values{"token": {token}, "remember": {"yes"}})
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/family" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/family?done=password-set" {
 		t.Fatalf("verify: %d %q", w.Code, w.Header().Get("Location"))
 	}
 	if sessions.longCalls() != 1 || sessions.calls() != 0 || sessions.guardianID != "g-1" || sessions.tenantID != "t-1" {
@@ -117,7 +143,7 @@ func TestWithoutTheTickTheSessionIsShort(t *testing.T) {
 		h, s, sessions := rememberingHarness(t)
 		form.Set("token", linkToken(t, h, s))
 		w := post(h, "/login/verify", form)
-		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/family" || sessions.longCalls() != 0 || sessions.calls() != 1 {
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/family?done=password-set" || sessions.longCalls() != 0 || sessions.calls() != 1 {
 			t.Errorf("%s: %d %q, %d remembered, %d short", name, w.Code, w.Header().Get("Location"), sessions.longCalls(), sessions.calls())
 		}
 	}
@@ -162,11 +188,13 @@ func TestWithoutRememberedSessionsNothingIsOffered(t *testing.T) {
 	h, _, s, sessions, _ := harness(t)
 	start(h, "parent@example.org")
 	token := tokenFromLink(t, s.links[0])
-	if page := get(h, "/login/verify?token="+token).Body.String(); strings.Contains(page, "remember") || strings.Contains(page, "angemeldet bleiben") {
-		t.Fatalf("confirm page: %s", page)
+	for _, page := range []string{get(h, "/login/verify?token="+token).Body.String(), get(h, "/login").Body.String()} {
+		if strings.Contains(page, "remember") || strings.Contains(page, "angemeldet bleiben") {
+			t.Fatalf("page offers to stay signed in: %s", page)
+		}
 	}
 	w := post(h, "/login/verify", url.Values{"token": {token}, "remember": {"yes"}})
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/family" || sessions.calls() != 1 {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/family?done=password-set" || sessions.calls() != 1 {
 		t.Fatalf("verify: %d %q", w.Code, w.Header().Get("Location"))
 	}
 }
@@ -193,6 +221,9 @@ func TestEveryPageIsGermanStyledUncachedAndWithoutScript(t *testing.T) {
 	hex := regexp.MustCompile(`#[0-9a-fA-F]{3,8}\b`)
 	for name, rec := range map[string]*httptest.ResponseRecorder{
 		"form":         get(h, "/login"),
+		"reset":        get(h, "/login/reset"),
+		"wrong":        post(h, "/login", url.Values{"email": {"parent@example.org"}, "password": {"ein falsches Passwort"}}),
+		"mismatch":     post(h, "/login/verify", url.Values{"token": {token}, "password": {"ein gültiges Passwort"}, "password_repeat": {"ein anderes Passwort"}}),
 		"signed out":   get(h, "/login?notice=signed-out"),
 		"asked":        start(h, "other@example.org"),
 		"bad address":  start(h, "not an address"),
@@ -267,7 +298,8 @@ func TestTheSignInPageLeadsAChildsDeviceToPairingOnlyWhereThatExists(t *testing.
 	}
 	page := get(with, "/login").Body.String()
 	if !strings.Contains(page, `href="/pair"`) || !strings.Contains(page, "Gerät eines Kindes verbinden") || !strings.Contains(page, "Bei Yapuno anmelden") ||
-		!strings.Contains(page, `type="email" name="email" autocomplete="email" required maxlength="254"`) || !strings.Contains(page, `action="/login/request"`) {
+		!strings.Contains(page, `type="email" name="email" autocomplete="username" required maxlength="254"`) || !strings.Contains(page, `type="password" name="password" autocomplete="current-password"`) ||
+		!strings.Contains(page, `action="/login"`) || !strings.Contains(page, `href="/login/reset"`) {
 		t.Fatalf("sign-in page: %s", page)
 	}
 }

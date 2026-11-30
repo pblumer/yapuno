@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/pblumer/yapuno/internal/appearance"
+	"github.com/pblumer/yapuno/internal/authz"
 	"github.com/pblumer/yapuno/internal/childsession"
 	"github.com/pblumer/yapuno/internal/childweb"
 	"github.com/pblumer/yapuno/internal/contacts"
@@ -27,6 +28,7 @@ import (
 	"github.com/pblumer/yapuno/internal/familystore"
 	"github.com/pblumer/yapuno/internal/familyweb"
 	"github.com/pblumer/yapuno/internal/fontassets"
+	"github.com/pblumer/yapuno/internal/games"
 	"github.com/pblumer/yapuno/internal/guardianchat"
 	"github.com/pblumer/yapuno/internal/guardiandirectory"
 	"github.com/pblumer/yapuno/internal/guardianlock"
@@ -37,8 +39,12 @@ import (
 	"github.com/pblumer/yapuno/internal/invitenotice"
 	"github.com/pblumer/yapuno/internal/messages"
 	"github.com/pblumer/yapuno/internal/pairingweb"
+	"github.com/pblumer/yapuno/internal/play"
+	"github.com/pblumer/yapuno/internal/practice"
+	"github.com/pblumer/yapuno/internal/rating"
 	"github.com/pblumer/yapuno/internal/reports"
 	"github.com/pblumer/yapuno/internal/signup"
+	"github.com/pblumer/yapuno/internal/webpush"
 )
 
 // version is set at build time (-ldflags "-X main.version=..."). It is shown
@@ -87,6 +93,21 @@ type optionalStores struct {
 	// one for guardians of connected families. It needs guardianChat, the
 	// only place where these names are shown.
 	guardianNames *guardiannames.Store
+	// play records which games guardians allow for each child; games stores
+	// chess games between approved contacts. games needs play, pairing and
+	// contacts.
+	play  *play.Settings
+	games *games.Store
+	// practice stores games against the computer; it needs games.
+	practice *practice.Store
+	// ratings keeps each child's private chess rating; it needs games.
+	ratings *rating.Store
+	// pushKey and push switch content-free notifications to children's
+	// devices on; both or neither. See docs/adr/draft-web-push.md.
+	pushKey *webpush.Key
+	push    *webpush.Store
+	// pushClient sends the pushes; nil means webpush.NewClient.
+	pushClient webpush.Doer
 	// now is the clock for report notices and reminders; nil means time.Now.
 	now func() time.Time
 }
@@ -107,7 +128,9 @@ func (o optionalStores) inactive() []string {
 		{o.appearance == nil, "Mein Look"},
 		{o.guardianLocks == nil, "Notfallsperre"},
 		{o.guardianNames == nil, "Namen für Eltern"},
+		{o.push == nil, "Benachrichtigungen"},
 		{o.signup == nil, "Registrierung per Einladung"},
+		{o.games == nil, "Schach"},
 	} {
 		if f.off {
 			out = append(out, f.name)
@@ -211,6 +234,75 @@ type app struct {
 	handler http.Handler
 	// reminder is nil unless guardians are e-mailed about reports.
 	reminder *reports.Reminder
+	// notifier is nil unless children's devices are sent notifications.
+	notifier *webpush.Notifier
+}
+
+// notifyingMessages tells the other child's devices once a message between
+// two children is stored. A retry of a stored message tells nobody.
+type notifyingMessages struct {
+	*messages.Store
+	contacts *contacts.Store
+	notify   func(tenantID, childID, conversationID string)
+}
+
+func (m notifyingMessages) Send(p messages.Principal, id, clientID, body string) (messages.Message, bool, error) {
+	msg, duplicate, err := m.Store.Send(p, id, clientID, body)
+	if err == nil && !duplicate {
+		if peer, _, ok := m.contacts.Grant(id, p.Party); ok {
+			m.notify(peer.TenantID, peer.ChildID, id)
+		}
+	}
+	return msg, duplicate, err
+}
+
+// notifyingGuardianChat tells a child's devices once one of the child's own
+// guardians wrote to it. Messages between adults and messages a child writes
+// to a guardian tell nobody: guardians have no device binding yet.
+type notifyingGuardianChat struct {
+	*guardianchat.Store
+	notify func(tenantID, childID, conversationID string)
+}
+
+func (c notifyingGuardianChat) Send(a guardianchat.Actor, id, clientID, body string) (guardianchat.Message, bool, error) {
+	msg, duplicate, err := c.Store.Send(a, id, clientID, body)
+	if err != nil || duplicate || a.Participant.Kind != authz.ParticipantAdult {
+		return msg, duplicate, err
+	}
+	for _, t := range c.Store.Threads(a) {
+		if t.ID == id && t.Kind == guardianchat.Family && t.Peer.Kind == authz.ParticipantChild {
+			c.notify(t.Peer.TenantID, t.Peer.ID, id)
+		}
+	}
+	return msg, duplicate, err
+}
+
+// newNotifier builds the push notifier. A device is told about a message
+// only if its child may read the conversation now, and about a game only if
+// its child may play there and is still waited for, by the rules of the
+// store that owns it.
+func newNotifier(opt optionalStores, now func() time.Time) (*webpush.Notifier, error) {
+	may := func(d webpush.Device, n webpush.Notice) bool {
+		party := contacts.Party{TenantID: d.TenantID, ChildID: d.ChildID}
+		switch n.Kind {
+		case webpush.KindTurn, webpush.KindInvite:
+			return opt.games != nil && opt.games.Waiting(games.Principal{Party: party, DeviceID: d.DeviceID}, n.ID, n.Kind == webpush.KindInvite)
+		case webpush.KindMessage:
+		default:
+			return false
+		}
+		conversationID := n.ID
+		p := messages.Principal{Party: party, DeviceID: d.DeviceID}
+		if opt.guardianChat != nil && opt.guardianChat.ForChildren().Has(p, conversationID) {
+			return true
+		}
+		return opt.messages != nil && opt.messages.CanRead(p, conversationID)
+	}
+	client := opt.pushClient
+	if client == nil {
+		client = webpush.NewClient()
+	}
+	return webpush.NewNotifier(opt.push, opt.pushKey, may, client, now)
 }
 
 // runner is one pass of periodic work.
@@ -248,6 +340,7 @@ type purgingContacts struct {
 	*contacts.Store
 	messages *messages.Store     // nil when the children's chat is off
 	guardian *guardianchat.Store // nil when the guardians' chat is off
+	games    *games.Store        // nil when chess is off
 }
 
 func (p purgingContacts) Remove(guardianID, tenantID, childID, linkID string) error {
@@ -257,6 +350,12 @@ func (p purgingContacts) Remove(guardianID, tenantID, childID, linkID string) er
 	if p.messages != nil {
 		if err := p.messages.Compact(); err != nil {
 			log.Printf("message purge after contact removal failed; it will be retried at the next compaction")
+		}
+	}
+	// The children's games end with the contact.
+	if p.games != nil {
+		if err := p.games.Compact(); err != nil {
+			log.Printf("game purge after contact removal failed; it will be retried at the next compaction")
 		}
 	}
 	// The conversation of the two families' guardians ends with the contact.
@@ -328,6 +427,9 @@ func newEraser(families *familystore.Store, directory *guardiandirectory.Directo
 	if opt.pairing != nil {
 		cfg.Before = append(cfg.Before, erasure.Dependent{Name: "devices", Store: opt.pairing})
 	}
+	if opt.push != nil {
+		cfg.Before = append(cfg.Before, erasure.Dependent{Name: "push subscriptions", Store: opt.push})
+	}
 	if opt.contacts != nil {
 		cfg.Before = append(cfg.Before, erasure.Dependent{Name: "contacts", Store: opt.contacts})
 	}
@@ -347,8 +449,20 @@ func newEraser(families *familystore.Store, directory *guardiandirectory.Directo
 	if opt.guardianLocks != nil {
 		cfg.After = append(cfg.After, erasure.TenantDependent{Name: "locks", Store: opt.guardianLocks})
 	}
+	if opt.play != nil {
+		cfg.Before = append(cfg.Before, erasure.Dependent{Name: "game settings", Store: opt.play})
+	}
+	if opt.practice != nil {
+		cfg.Before = append(cfg.Before, erasure.Dependent{Name: "practice games", Store: opt.practice})
+	}
+	if opt.ratings != nil {
+		cfg.Before = append(cfg.Before, erasure.Dependent{Name: "chess ratings", Store: opt.ratings})
+	}
 	if opt.messages != nil {
 		cfg.Logs = append(cfg.Logs, erasure.Log{Name: "the children's chat", Log: opt.messages})
+	}
+	if opt.games != nil {
+		cfg.Logs = append(cfg.Logs, erasure.Log{Name: "chess games", Log: opt.games})
 	}
 	if opt.guardianChat != nil {
 		cfg.Logs = append(cfg.Logs, erasure.Log{Name: "the guardians' chat", Log: opt.guardianChat})
@@ -374,6 +488,29 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 	if opt.guardianNames != nil && opt.guardianChat == nil {
 		return nil, errors.New("guardian names require the guardian chat")
 	}
+	if (opt.pushKey == nil) != (opt.push == nil) {
+		return nil, errors.New("notifications require both the push key and the subscription file")
+	}
+	var notifier *webpush.Notifier
+	if opt.push != nil {
+		if opt.pairing == nil || (opt.messages == nil && opt.guardianChat == nil) {
+			return nil, errors.New("notifications require device pairing and a chat")
+		}
+		var err error
+		if notifier, err = newNotifier(opt, now); err != nil {
+			return nil, err
+		}
+		// A child is told when it is invited to a game or it is its move.
+		if opt.games != nil {
+			opt.games.SetNotifier(func(g games.Notice) {
+				kind := webpush.KindTurn
+				if g.Invite {
+					kind = webpush.KindInvite
+				}
+				notifier.Send(g.TenantID, g.ChildID, webpush.Notice{Kind: kind, ID: g.Scope})
+			})
+		}
+	}
 	var locker *guardianlock.Locker
 	if opt.guardianLocks != nil {
 		// From here on every sign-in and every request also checks the lock.
@@ -390,10 +527,10 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 			return nil, err
 		}
 	}
-	loginConfig := guardianlogin.Config{Origin: origin, Directory: directory, Sender: sender, Sessions: sessions, Now: time.Now, PairingPage: opt.pairing != nil}
+	loginConfig := guardianlogin.Config{Origin: origin, Directory: directory, Passwords: directory, Sender: sender, Sessions: sessions, EndSessions: sessions, Now: time.Now, PairingPage: opt.pairing != nil}
 	inactive := opt.inactive()
 	if sessions.Remembers() {
-		// The last step of the sign-in offers to stay signed in on that device.
+		// The sign-in offers to stay signed in on that device.
 		loginConfig.Remembered = sessions
 		loginConfig.RememberDays = int(sessions.RememberedFor() / (24 * time.Hour))
 		loginConfig.SessionMinutes = int(sessions.Lifetime() / time.Minute)
@@ -436,6 +573,33 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 		// Guardians who create families and profiles themselves can also
 		// delete them.
 		familyOptions.DeletePages = true
+	}
+	if opt.games != nil {
+		if opt.play == nil || opt.contacts == nil || opt.pairing == nil {
+			return nil, errors.New("chess requires game settings, contacts and device pairing")
+		}
+		familyOptions.GamePages = true
+		// Guardians play their own children where the guardians' chat,
+		// which shows a child its guardians, is on. The directory knows
+		// emergency locks.
+		if opt.guardianChat != nil {
+			if err := opt.games.EnableFamilies(store, directory); err != nil {
+				return nil, err
+			}
+			familyOptions.FamilyGames = opt.games
+		}
+	}
+	if opt.ratings != nil {
+		if opt.games == nil {
+			return nil, errors.New("ratings require chess")
+		}
+		opt.games.SetRater(opt.ratings)
+		if opt.practice != nil {
+			opt.practice.SetRater(opt.ratings)
+		}
+	}
+	if opt.practice != nil && opt.games == nil {
+		return nil, errors.New("practice requires chess")
 	}
 	family, err := familyweb.NewWithOptions(auth, store, familyOptions)
 	if err != nil {
@@ -525,7 +689,15 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 			}
 			mux.Handle("/family/name", nameRoutes)
 		}
-		chatRoutes, err := familyweb.NewChatPagesWithNames(auth, opt.guardianChat, store, chosenNames, looks)
+		var guardianChat familyweb.GuardianChat = opt.guardianChat
+		if notifier != nil {
+			guardianChat = notifyingGuardianChat{Store: opt.guardianChat, notify: notifier.Notify}
+		}
+		var chatGames familyweb.FamilyGames
+		if familyOptions.FamilyGames != nil {
+			chatGames = opt.games
+		}
+		chatRoutes, err := familyweb.NewChatPagesWithGames(auth, guardianChat, store, chosenNames, looks, chatGames)
 		if err != nil {
 			return nil, err
 		}
@@ -540,10 +712,26 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 		}
 		mux.Handle("/family/look", lookRoutes)
 	}
+	if opt.games != nil {
+		gameRoutes, err := familyweb.NewGamePages(auth, opt.play, store, looks)
+		if err != nil {
+			return nil, err
+		}
+		mux.Handle("/family/games", gameRoutes)
+		if familyOptions.FamilyGames != nil {
+			playRoutes, err := familyweb.NewPlayPages(auth, opt.games, store, looks)
+			if err != nil {
+				return nil, err
+			}
+			mux.Handle("/family/play/", playRoutes)
+			mux.Handle("/family/chess.js", playRoutes)
+			mux.Handle("/family/chess-utils.js", playRoutes)
+		}
+	}
 	if opt.contacts != nil {
 		var contactStore familyweb.ContactStore = opt.contacts
-		if opt.messages != nil || opt.guardianChat != nil {
-			contactStore = purgingContacts{Store: opt.contacts, messages: opt.messages, guardian: opt.guardianChat}
+		if opt.messages != nil || opt.guardianChat != nil || opt.games != nil {
+			contactStore = purgingContacts{Store: opt.contacts, messages: opt.messages, guardian: opt.guardianChat, games: opt.games}
 		}
 		var contactRoutes http.Handler
 		if opt.reports != nil {
@@ -590,6 +778,24 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 		}
 		if opt.messages != nil {
 			childOptions.Messages = opt.messages
+			if notifier != nil {
+				childOptions.Messages = notifyingMessages{Store: opt.messages, contacts: opt.contacts, notify: notifier.Notify}
+			}
+		}
+		if notifier != nil {
+			childOptions.Push = childweb.Push{Key: opt.pushKey, Subscriptions: opt.push}
+			if notifier != nil {
+				childOptions.Push.Notices = notifier
+			}
+		}
+		if opt.games != nil {
+			childOptions.Games = opt.games
+		}
+		if opt.practice != nil {
+			childOptions.Practice = opt.practice
+		}
+		if opt.ratings != nil {
+			childOptions.Ratings = opt.ratings
 		}
 		if opt.reports != nil {
 			childOptions.Reports = opt.reports
@@ -633,7 +839,7 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return &app{handler: handler, reminder: reminder}, nil
+	return &app{handler: handler, reminder: reminder, notifier: notifier}, nil
 }
 
 func main() {
@@ -650,7 +856,13 @@ func main() {
 	namesPath := flag.String("guardian-names", os.Getenv("YAPUNO_GUARDIAN_NAMES_FILE"), "optional private file for the names guardians choose to be shown by; requires the guardian chat")
 	sessionsPath := flag.String("guardian-sessions", os.Getenv("YAPUNO_GUARDIAN_SESSIONS_FILE"), "optional private file; lets guardians stay signed in on a device for 30 days, also across restarts")
 	signupPath := flag.String("signup", os.Getenv("YAPUNO_SIGNUP_FILE"), "optional private invitation file; switches invited self-registration on (guardianship is then self-declared)")
+	playPath := flag.String("play", os.Getenv("YAPUNO_PLAY_FILE"), "optional private file for the games guardians allow per child; requires the games log")
+	ratingsPath := flag.String("ratings", os.Getenv("YAPUNO_RATINGS_FILE"), "optional private file for each child's private chess rating; requires the games log")
+	practicePath := flag.String("practice", os.Getenv("YAPUNO_PRACTICE_FILE"), "optional private file for practice games against the computer; requires the games log")
+	gamesPath := flag.String("games", os.Getenv("YAPUNO_GAMES_FILE"), "optional private log of chess games between approved contacts; requires the play file, pairing and contacts")
 	appearancePath := flag.String("appearance", os.Getenv("YAPUNO_APPEARANCE_FILE"), "optional private file for saved looks (theme and figure)")
+	pushKeyPath := flag.String("push-key", os.Getenv("YAPUNO_PUSH_KEY_FILE"), "optional private VAPID key (0600, create with yapuno-pushkey); requires -push-subscriptions")
+	pushPath := flag.String("push-subscriptions", os.Getenv("YAPUNO_PUSH_SUBSCRIPTIONS_FILE"), "optional private file of children's push subscriptions; requires -push-key, pairing and a chat")
 	flag.Parse()
 	host, _, err := net.SplitHostPort(*listen)
 	if err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
@@ -750,6 +962,54 @@ func main() {
 		}
 		log.Printf("invited self-registration is ON: guardianship is self-declared and not verified; use synthetic profiles only")
 	}
+	var playSettings *play.Settings
+	var gameStore *games.Store
+	if (*playPath == "") != (*gamesPath == "") {
+		log.Fatal("YAPUNO_PLAY_FILE and YAPUNO_GAMES_FILE are needed together")
+	}
+	if *gamesPath != "" {
+		if contactStore == nil || pairingStore == nil {
+			log.Fatal("YAPUNO_GAMES_FILE requires YAPUNO_CONTACTS_FILE and YAPUNO_PAIRING_FILE")
+		}
+		if playSettings, err = play.OpenSettings(*playPath, store); err != nil {
+			log.Fatal("play settings unavailable, insecure or corrupt")
+		}
+		if gameStore, err = games.Open(*gamesPath, contactStore, pairingStore, store, playSettings, time.Now); err != nil {
+			log.Fatal("game log unavailable, insecure or corrupt")
+		}
+		defer gameStore.Close()
+	}
+	var ratingStore *rating.Store
+	if *ratingsPath != "" {
+		if gameStore == nil {
+			log.Fatal("YAPUNO_RATINGS_FILE requires YAPUNO_PLAY_FILE and YAPUNO_GAMES_FILE")
+		}
+		if ratingStore, err = rating.Open(*ratingsPath, time.Now); err != nil {
+			log.Fatal("ratings file unavailable, insecure or corrupt")
+		}
+	}
+	var practiceStore *practice.Store
+	if *practicePath != "" {
+		if gameStore == nil {
+			log.Fatal("YAPUNO_PRACTICE_FILE requires YAPUNO_PLAY_FILE and YAPUNO_GAMES_FILE")
+		}
+		if practiceStore, err = practice.Open(*practicePath, pairingStore, store, playSettings, time.Now); err != nil {
+			log.Fatal("practice file unavailable, insecure or corrupt")
+		}
+	}
+	var pushKey *webpush.Key
+	var pushStore *webpush.Store
+	if *pushKeyPath != "" || *pushPath != "" {
+		if *pushKeyPath == "" || *pushPath == "" || pairingStore == nil {
+			log.Fatal("YAPUNO_PUSH_KEY_FILE and YAPUNO_PUSH_SUBSCRIPTIONS_FILE go together and require YAPUNO_PAIRING_FILE")
+		}
+		if pushKey, err = webpush.LoadKey(*pushKeyPath, *origin); err != nil {
+			log.Fatal("push key unavailable or not private (0600), or the origin is not an HTTPS origin")
+		}
+		if pushStore, err = webpush.Open(*pushPath, pairingStore); err != nil {
+			log.Fatal("push subscription store unavailable, insecure or corrupt")
+		}
+	}
 	smtpPort := 465
 	sender, err := guardianmailer.New(guardianmailer.Config{
 		Host: os.Getenv("YAPUNO_SMTP_HOST"), Port: smtpPort,
@@ -768,7 +1028,7 @@ func main() {
 			log.Fatal("guardian session file unavailable, insecure or corrupt")
 		}
 	}
-	application, err := newApp(*origin, store, directory, sender, sessions, optionalStores{pairing: pairingStore, appearance: appearanceStore, contacts: contactStore, messages: messageStore, guardianLocks: guardianLocks, reports: reportStore, signup: signupStore, guardianChat: guardianChatStore, guardianNames: guardianNameStore})
+	application, err := newApp(*origin, store, directory, sender, sessions, optionalStores{pairing: pairingStore, appearance: appearanceStore, contacts: contactStore, messages: messageStore, guardianLocks: guardianLocks, reports: reportStore, signup: signupStore, guardianChat: guardianChatStore, guardianNames: guardianNameStore, play: playSettings, games: gameStore, practice: practiceStore, ratings: ratingStore, pushKey: pushKey, push: pushStore})
 	if err != nil {
 		log.Fatalf("invalid HTTPS origin or dependencies: %v", err)
 	}
@@ -781,6 +1041,9 @@ func main() {
 	defer stop()
 	if application.reminder != nil {
 		go remindEvery(ctx, application.reminder, reminderInterval)
+	}
+	if application.notifier != nil {
+		go application.notifier.Run(ctx)
 	}
 	go func() {
 		<-ctx.Done()

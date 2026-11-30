@@ -44,7 +44,7 @@ func TestRegisterAdmitsANewGuardianOnceItHasAChild(t *testing.T) {
 	families := grants{"family-a/anna": true}
 	d, path := writable(t, families)
 	ctx := context.Background()
-	if err := d.Register(" Bruno@Example.org ", "bruno", "family-b"); err != nil {
+	if err := d.Register(" Bruno@Example.org ", "bruno", "family-b", ""); err != nil {
 		t.Fatal(err)
 	}
 	if !d.Has("bruno@example.org") || !d.Has("BRUNO@example.org") || d.Has("nobody@example.org") {
@@ -93,18 +93,18 @@ func TestRegisterRefusesDuplicatesAndBadInput(t *testing.T) {
 		"empty tenant":            {"a@example.org", "g", ""},
 		"control in id":           {"a@example.org", "g\n", "t"},
 	} {
-		if err := d.Register(c[0], c[1], c[2]); err == nil {
+		if err := d.Register(c[0], c[1], c[2], ""); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if err := d.Register("anna@example.org", "other", "family-x"); !errors.Is(err, ErrExists) {
+	if err := d.Register("anna@example.org", "other", "family-x", ""); !errors.Is(err, ErrExists) {
 		t.Fatalf("duplicate address: %v", err)
 	}
 	if after, _ := os.ReadFile(path); string(after) != string(before) {
 		t.Fatal("a refused registration changed the file")
 	}
 	// The same guardian id in another family is another person.
-	if err := d.Register("anna.two@example.org", "anna", "family-z"); err != nil {
+	if err := d.Register("anna.two@example.org", "anna", "family-z", ""); err != nil {
 		t.Fatalf("same id in another tenant: %v", err)
 	}
 }
@@ -121,7 +121,7 @@ func TestRegisterFailsClosedOnAnUnsafeFile(t *testing.T) {
 	} {
 		d, path := writable(t, grants{})
 		breakIt(path)
-		if err := d.Register("bruno@example.org", "bruno", "family-b"); err == nil {
+		if err := d.Register("bruno@example.org", "bruno", "family-b", ""); err == nil {
 			t.Errorf("%s: registration accepted", name)
 		}
 		// Has must not report "free" when the file cannot be trusted.
@@ -139,11 +139,11 @@ func TestConcurrentRegistrationsKeepEveryEntryAndRejectTheSameAddress(t *testing
 		wg.Add(2)
 		go func(i int) {
 			defer wg.Done()
-			_ = d.Register("user"+string(rune('a'+i))+"@example.org", "g"+string(rune('a'+i)), "t"+string(rune('a'+i)))
+			_ = d.Register("user"+string(rune('a'+i))+"@example.org", "g"+string(rune('a'+i)), "t"+string(rune('a'+i)), "")
 		}(i)
 		go func(i int) {
 			defer wg.Done()
-			wins <- d.Register("same@example.org", "same"+string(rune('a'+i)), "s"+string(rune('a'+i))) == nil
+			wins <- d.Register("same@example.org", "same"+string(rune('a'+i)), "s"+string(rune('a'+i)), "") == nil
 		}(i)
 	}
 	wg.Wait()
@@ -167,7 +167,7 @@ func TestConcurrentRegistrationsKeepEveryEntryAndRejectTheSameAddress(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := aware.Register("same@example.org", "again", "tenant"); !errors.Is(err, ErrExists) {
+	if err := aware.Register("same@example.org", "again", "tenant", ""); !errors.Is(err, ErrExists) {
 		t.Fatalf("lock-aware copy: %v", err)
 	}
 }
@@ -190,7 +190,7 @@ func TestRegisterNeverWritesAFileTheDirectoryWouldRefuseToRead(t *testing.T) {
 	if !d.Has("user000000@example.org") {
 		t.Fatal("precondition: the large file is readable")
 	}
-	err := d.Register("one-too-many-"+strings.Repeat("x", 150)+"@example.org", "new", "tenant-new")
+	err := d.Register("one-too-many-"+strings.Repeat("x", 150)+"@example.org", "new", "tenant-new", "")
 	if err == nil {
 		t.Fatal("registration accepted although the file would become unreadable")
 	}
