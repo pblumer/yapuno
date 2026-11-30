@@ -275,20 +275,9 @@ func (h *chatHandler) render(w http.ResponseWriter, r *http.Request, p Session, 
 	// while the two may play; the game pages and every action authorize
 	// again.
 	if thread.Kind == guardianchat.Family && thread.Peer.Kind == authz.ParticipantChild {
-		if h.games != nil {
-			if _, _, err := h.games.GuardianLatest(principalOf(p), thread.Peer.ID); err == nil {
-				page.PlayHref, page.PlayLabel = "/family/play/"+url.PathEscape(thread.Peer.ID), "Schach mit "+about.Name
-			}
-		}
-		if h.fours != nil {
-			if _, _, err := h.fours.GuardianLatest(principalOf(p), thread.Peer.ID); err == nil {
-				page.FoursHref, page.FoursLabel = "/family/fours/"+url.PathEscape(thread.Peer.ID), "Vier gewinnt mit "+about.Name
-			}
-		}
-		if h.code != nil {
-			if _, _, err := h.code.GuardianLatest(principalOf(p), thread.Peer.ID); err == nil {
-				page.CodeHref, page.CodeLabel = "/family/code/"+url.PathEscape(thread.Peer.ID), "Codeknacker mit "+about.Name
-			}
+		stores := GameStores{Chess: h.games, Fours: h.fours, Code: h.code}
+		if len(stores.list(p, thread.Peer.ID)) > 0 {
+			page.PlayHref, page.PlayLabel = "/family/together/"+url.PathEscape(thread.Peer.ID), "Mit "+about.Name+" spielen"
 		}
 	}
 	for _, m := range recent {

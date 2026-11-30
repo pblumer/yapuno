@@ -101,7 +101,7 @@ func TestGuardianPlaysOwnChild(t *testing.T) {
 	if err := pw.settings.SetEnabled("guardian-a", "tenant-a", "child-d", play.GameChess, false); err != nil {
 		t.Fatal(err)
 	}
-	if o := overview(); !strings.Contains(o, `href="/family/play/child-a"`) || strings.Contains(o, "/family/play/child-d") {
+	if o := overview(); !strings.Contains(o, `href="/family/together/child-a"`) || strings.Contains(o, "/family/together/child-d") {
 		t.Fatal("overview links")
 	}
 	h := pw.pages(t, sessionA)
@@ -211,7 +211,7 @@ func TestGuardianPlaysFoursWithOwnChild(t *testing.T) {
 	if err := pw.settings.SetEnabled("guardian-a", "tenant-a", "child-d", play.GameChess, false); err != nil {
 		t.Fatal(err)
 	}
-	if o := overview(); !strings.Contains(o, `href="/family/fours/child-d"`) || !strings.Contains(o, "Vier gewinnt mit Dana") || strings.Contains(o, "/family/play/child-d") {
+	if o := overview(); !strings.Contains(o, `href="/family/together/child-d"`) || !strings.Contains(o, "Mit Dana spielen<small>Vier gewinnt</small>") {
 		t.Fatalf("overview: %s", o)
 	}
 	h, err := NewFoursPages(testAuth{session: sessionA}, fours, pw.families, pw.looks)
@@ -246,7 +246,7 @@ func TestGuardianPlaysFoursWithOwnChild(t *testing.T) {
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("page after switch-off: %d", w.Code)
 	}
-	if strings.Contains(overview(), "/family/fours/child-a") {
+	if strings.Contains(overview(), "Mit Alex spielen<small>Schach, Vier gewinnt</small>") || !strings.Contains(overview(), "Mit Alex spielen<small>Schach</small>") {
 		t.Fatal("overview link after switch-off")
 	}
 	act := url.Values{"csrf_token": {sessionA.CSRFToken}, "client_id": {"client-id-0000000009"}, "game": {v.ID}, "kind": {"withdraw"}}
@@ -281,7 +281,7 @@ func TestGuardianPlaysCodeWithOwnChild(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/family", nil))
 		return w.Body.String()
 	}
-	if o := overview(); !strings.Contains(o, `href="/family/code/child-a"`) || !strings.Contains(o, "Codeknacker mit Alex") {
+	if o := overview(); !strings.Contains(o, `href="/family/together/child-a"`) || !strings.Contains(o, "Mit Alex spielen<small>Codeknacker</small>") {
 		t.Fatalf("overview: %s", o)
 	}
 	h, err := NewCodePages(testAuth{session: sessionA}, duels, pw.families, pw.looks)
@@ -323,7 +323,7 @@ func TestGuardianPlaysCodeWithOwnChild(t *testing.T) {
 	if err := pw.settings.SetEnabled("guardian-a", "tenant-a", "child-a", play.GameCode, false); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(overview(), "/family/code/child-a") {
+	if strings.Contains(overview(), "/family/together/child-a") {
 		t.Fatal("overview link after switch-off")
 	}
 	w = httptest.NewRecorder()

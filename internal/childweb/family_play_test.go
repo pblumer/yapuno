@@ -57,7 +57,7 @@ func TestFamilyChessAndPrivateRating(t *testing.T) {
 	}
 	scope := games.FamilyScope("tenant-a", "guardian-a", "child-a")
 	home := pw.get("/child", pw.alex).Body.String()
-	if !strings.Contains(home, `href="/child/play/`+scope+`"`) || !strings.Contains(home, "Schach mit Mama") {
+	if !strings.Contains(home, `href="/child/together/`+scope+`"`) || !strings.Contains(home, "Mit Mama spielen") {
 		t.Fatalf("no family chess link: %s", home)
 	}
 	if strings.Contains(home, "Schachwertung") {

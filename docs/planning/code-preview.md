@@ -21,7 +21,7 @@ go run ./cmd/yapuno-web
 ## Flow
 
 1. Allowed by default with its **own switch** under **Spiele von …**.
-2. A padlock symbol next to each contact and each guardian, marked **Einladung** or **Du bist dran**; a **Codeknacker** button in the chat header; **Codeknacker mit …** on the guardian's overview.
+2. The game is listed on **Mit … spielen** (die next to each person on the child's home page, **Spielen** in the chat header, **Mit … spielen** on the guardian's overview), marked **Einladung** or **Du bist dran**.
 3. The inviter chooses **Leicht** (3 places, 4 colours, no colour twice, 8 guesses) or **Normal** (4 places, 6 colours, repeats allowed, 10 guesses), sets a secret code by tapping one colour per place and invites.
 4. The invitee sets a secret code for the inviter and accepts. Both now crack the other's code, each at their own pace. After each guess the page shows dots and a sentence: "2 Farben am richtigen Platz, 1 richtige Farbe am falschen Platz".
 5. Fewer guesses wins; a draw if equal or nobody cracks it. The other's code is shown at the end.

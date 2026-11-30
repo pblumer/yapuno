@@ -330,15 +330,10 @@ func (h *handler) historyJSON(w http.ResponseWriter, r *http.Request) {
 }
 
 // offerPlay links the chat to the games with the same person while the two
-// may play them right now; the game pages and every action authorize again.
+// may play at least one right now; the pages and every action authorize
+// again.
 func (h *handler) offerPlay(view *chatpage.Page, s childsession.Session, scope string) {
-	if _, ok := h.playNote(h.chess, s, scope); ok {
-		view.PlayHref, view.PlayLabel = h.chess.path+scope, "Schach mit "+view.Peer
-	}
-	if _, ok := h.playNote(h.fours, s, scope); ok {
-		view.FoursHref, view.FoursLabel = h.fours.path+scope, "Vier gewinnt mit "+view.Peer
-	}
-	if _, ok := h.codeNote(s, scope); ok {
-		view.CodeHref, view.CodeLabel = "/child/code/"+scope, "Codeknacker mit "+view.Peer
+	if len(h.together(s, scope)) > 0 {
+		view.PlayHref, view.PlayLabel = "/child/together/"+scope, "Mit "+view.Peer+" spielen"
 	}
 }

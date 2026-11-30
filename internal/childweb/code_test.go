@@ -76,8 +76,11 @@ func TestCodeDuelThroughForms(t *testing.T) {
 	cw := newCodeWorld(t)
 	path := "/child/code/" + cw.ab
 	home := cw.get("/child", cw.alex).Body.String()
-	if !strings.Contains(home, `href="`+path+`" aria-label="Codeknacker mit Bea"`) || !strings.Contains(home, `href="/child/code-practice"`) {
+	if !strings.Contains(home, `href="/child/together/`+cw.ab+`"`) || !strings.Contains(home, `href="/child/code-practice"`) {
 		t.Fatalf("home: %s", home)
+	}
+	if hub := cw.get("/child/together/"+cw.ab, cw.alex).Body.String(); !strings.Contains(hub, `href="`+path+`"`) || !strings.Contains(hub, "Codeknacker") {
+		t.Fatalf("games with Bea: %s", hub)
 	}
 	if page := cw.get(path+"?level=normal", cw.alex).Body.String(); !strings.Contains(page, `name="p4"`) {
 		t.Fatal("the normal level has four places")
@@ -90,7 +93,7 @@ func TestCodeDuelThroughForms(t *testing.T) {
 	if rec := cw.post(cw.alex, path+"/invite", pick(f, "123")); rec.Code != http.StatusSeeOther {
 		t.Fatalf("invite: %d %s", rec.Code, rec.Body.String())
 	}
-	if home := cw.get("/child", cw.bea).Body.String(); !strings.Contains(home, "Codeknacker mit Alex: Einladung") {
+	if home := cw.get("/child", cw.bea).Body.String(); !strings.Contains(home, "Mit Alex spielen. Einladung: Codeknacker") {
 		t.Fatal("invitation not on Bea's home page")
 	}
 	bea := cw.get(path, cw.bea).Body.String()
@@ -176,14 +179,11 @@ func TestCodeRoutesRefuse(t *testing.T) {
 	if rec := cw.get(path+"/state", cw.alex); rec.Code != http.StatusForbidden {
 		t.Fatalf("state after switch-off: %d", rec.Code)
 	}
-	if strings.Contains(cw.get("/child", cw.alex).Body.String(), path) {
-		t.Fatal("home link after switch-off")
+	if strings.Contains(cw.get("/child/together/"+cw.ab, cw.alex).Body.String(), path) {
+		t.Fatal("game listed after switch-off")
 	}
-	if strings.Contains(cw.get("/child/chat/"+cw.ab, cw.alex).Body.String(), "Codeknacker") {
-		t.Fatal("chat link after switch-off")
-	}
-	if !strings.Contains(cw.get("/child/chat/"+cw.ac, cw.alex).Body.String(), `href="/child/code/`+cw.ac+`" aria-label="Codeknacker mit Cem"`) {
-		t.Fatal("chat link with Cem missing")
+	if !strings.Contains(cw.get("/child/together/"+cw.ac, cw.alex).Body.String(), `href="/child/code/`+cw.ac+`"`) {
+		t.Fatal("code-breaking game with Cem missing")
 	}
 }
 

@@ -72,8 +72,12 @@ func TestFoursThroughForms(t *testing.T) {
 	fw := newFoursWorld(t)
 	path := "/child/fours/" + fw.ab
 	home := fw.get("/child", fw.alex).Body.String()
-	if !strings.Contains(home, `href="`+path+`" aria-label="Vier gewinnt mit Bea"`) || !strings.Contains(home, `href="/child/play/`+fw.ab+`"`) {
+	if !strings.Contains(home, `href="/child/together/`+fw.ab+`" aria-label="Mit Bea spielen"`) || strings.Contains(home, path) {
 		t.Fatalf("home links: %s", home)
+	}
+	hub := fw.get("/child/together/"+fw.ab, fw.alex).Body.String()
+	if !strings.Contains(hub, `href="`+path+`"`) || !strings.Contains(hub, `href="/child/play/`+fw.ab+`"`) || !strings.Contains(hub, "Mit Bea spielen") {
+		t.Fatalf("games with Bea: %s", hub)
 	}
 	if !strings.Contains(home, `href="/child/fours-practice"`) {
 		t.Fatal("practice link missing")
@@ -85,7 +89,7 @@ func TestFoursThroughForms(t *testing.T) {
 	if rec := fw.post(fw.alex, path+"/invite", url.Values{"csrf_token": {f.csrf}, "client_id": {f.client}, "mode": {"correspondence"}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("invite: %d %s", rec.Code, rec.Body.String())
 	}
-	if home := fw.get("/child", fw.bea).Body.String(); !strings.Contains(home, "Vier gewinnt mit Alex: Einladung") {
+	if home := fw.get("/child", fw.bea).Body.String(); !strings.Contains(home, "Mit Alex spielen. Einladung: Vier gewinnt") {
 		t.Fatalf("invitation not on home: %s", home)
 	}
 	// The chess page of the same two is not affected.
@@ -146,9 +150,12 @@ func TestFoursFollowsItsOwnSwitch(t *testing.T) {
 	if err := fw.settings.SetEnabled("guardian-b", "tenant-b", "child-b", play.GameFours, false); err != nil {
 		t.Fatal(err)
 	}
-	home := fw.get("/child", fw.alex).Body.String()
-	if strings.Contains(home, "/child/fours/"+fw.ab) || !strings.Contains(home, "/child/fours/"+fw.ac) || !strings.Contains(home, "/child/play/"+fw.ab) {
-		t.Fatalf("home after Bea's switch: %s", home)
+	hub := fw.get("/child/together/"+fw.ab, fw.alex).Body.String()
+	if strings.Contains(hub, "/child/fours/"+fw.ab) || !strings.Contains(hub, "/child/play/"+fw.ab) {
+		t.Fatalf("games with Bea after her switch: %s", hub)
+	}
+	if !strings.Contains(fw.get("/child/together/"+fw.ac, fw.alex).Body.String(), "/child/fours/"+fw.ac) {
+		t.Fatal("four in a row with Cem missing")
 	}
 	if rec := fw.get("/child/fours/"+fw.ab, fw.alex); rec.Code != http.StatusSeeOther {
 		t.Fatalf("page after switch: %d", rec.Code)
@@ -157,11 +164,8 @@ func TestFoursFollowsItsOwnSwitch(t *testing.T) {
 		t.Fatalf("state after switch: %d", code)
 	}
 	chat := fw.get("/child/chat/"+fw.ab, fw.alex).Body.String()
-	if strings.Contains(chat, "Vier gewinnt mit Bea") || !strings.Contains(chat, `aria-label="Schach mit Bea"`) {
-		t.Fatal("chat links after Bea's switch")
-	}
-	if chat := fw.get("/child/chat/"+fw.ac, fw.alex).Body.String(); !strings.Contains(chat, `href="/child/fours/`+fw.ac+`" aria-label="Vier gewinnt mit Cem"`) {
-		t.Fatalf("chat link to four in a row missing: %s", chat)
+	if !strings.Contains(chat, `href="/child/together/`+fw.ab+`" aria-label="Mit Bea spielen"`) {
+		t.Fatal("chess still allows the chat link")
 	}
 	// Alex's own switch takes away practice too.
 	if err := fw.settings.SetEnabled("guardian-a", "tenant-a", "child-a", play.GameFours, false); err != nil {
