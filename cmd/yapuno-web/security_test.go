@@ -28,6 +28,7 @@ import (
 	"github.com/pblumer/yapuno/internal/guardiansession"
 	"github.com/pblumer/yapuno/internal/messages"
 	"github.com/pblumer/yapuno/internal/play"
+	"github.com/pblumer/yapuno/internal/practice"
 	"github.com/pblumer/yapuno/internal/rating"
 	"github.com/pblumer/yapuno/internal/reports"
 	"github.com/pblumer/yapuno/internal/signup"
@@ -182,6 +183,10 @@ type securityServer struct {
 	settings *play.Settings
 	games    *games.Store
 	ratings  *rating.Store
+	// fours switches four in a row and its practice on; it needs chess.
+	fours         bool
+	foursStore    *games.Store
+	foursPractice *practice.FoursStore
 	// withPush switches content-free notifications on; pushes go to
 	// pushClient instead of the network.
 	withPush   bool
@@ -285,6 +290,21 @@ func (s *securityServer) start(withLocks bool) {
 			s.t.Fatal(err)
 		}
 		opt.play, opt.games, opt.ratings = s.settings, s.games, s.ratings
+	}
+	if s.fours {
+		var err error
+		if s.foursStore != nil {
+			_ = s.foursStore.Close()
+		}
+		if s.foursStore, err = games.OpenVariant(games.Fours, filepath.Join(s.root, "fours.log"), s.contacts, s.pairing, s.families, s.settings, time.Now); err != nil {
+			s.t.Fatal(err)
+		}
+		f := s.foursStore
+		s.t.Cleanup(func() { _ = f.Close() })
+		if s.foursPractice, err = practice.OpenFours(filepath.Join(s.root, "fours-practice.json"), s.pairing, s.families, s.settings, time.Now); err != nil {
+			s.t.Fatal(err)
+		}
+		opt.fours, opt.foursPractice = s.foursStore, s.foursPractice
 	}
 	if s.everything {
 		var err error

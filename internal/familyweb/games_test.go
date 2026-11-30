@@ -148,3 +148,29 @@ func TestFamilyOverviewLinksToGamesOnlyWhenOn(t *testing.T) {
 		}
 	}
 }
+
+func TestGamePagesSwitchFoursSeparately(t *testing.T) {
+	h, settings := gamePages(t, testAuth{session: sessionA})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/family/games?child_id=child-a", nil))
+	if body := w.Body.String(); !strings.Contains(body, "Vier gewinnt nicht mehr erlauben") || !strings.Contains(body, `name="game" value="fours"`) {
+		t.Fatalf("view: %s", body)
+	}
+	form := url.Values{"csrf_token": {sessionA.CSRFToken}, "child_id": {"child-a"}, "game": {"fours"}, "enabled": {"no"}}
+	w = gamePost(h, form)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/family/games?child_id=child-a&done=fours-off" {
+		t.Fatalf("switch off: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	if settings.Enabled("tenant-a", "child-a", play.GameFours) || !settings.Enabled("tenant-a", "child-a", play.GameChess) {
+		t.Fatal("only four in a row must be off")
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/family/games?child_id=child-a&done=fours-off", nil))
+	if body := w.Body.String(); !strings.Contains(body, "Vier gewinnt ist jetzt nicht mehr erlaubt.") || !strings.Contains(body, "Vier gewinnt erlauben") || !strings.Contains(body, "Schach nicht mehr erlauben") {
+		t.Fatalf("after switching off: %s", body)
+	}
+	form.Set("enabled", "yes")
+	if w := gamePost(h, form); w.Header().Get("Location") != "/family/games?child_id=child-a&done=fours-on" || !settings.Enabled("tenant-a", "child-a", play.GameFours) {
+		t.Fatalf("switch on: %s", w.Header().Get("Location"))
+	}
+}

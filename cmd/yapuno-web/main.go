@@ -100,6 +100,10 @@ type optionalStores struct {
 	games *games.Store
 	// practice stores games against the computer; it needs games.
 	practice *practice.Store
+	// fours stores games of four in a row like games; it needs games.
+	// foursPractice stores them against the computer; it needs fours.
+	fours         *games.Store
+	foursPractice *practice.FoursStore
 	// ratings keeps each child's private chess rating; it needs games.
 	ratings *rating.Store
 	// pushKey and push switch content-free notifications to children's
@@ -131,6 +135,7 @@ func (o optionalStores) inactive() []string {
 		{o.push == nil, "Benachrichtigungen"},
 		{o.signup == nil, "Registrierung per Einladung"},
 		{o.games == nil, "Schach"},
+		{o.fours == nil, "Vier gewinnt"},
 	} {
 		if f.off {
 			out = append(out, f.name)
@@ -286,7 +291,9 @@ func newNotifier(opt optionalStores, now func() time.Time) (*webpush.Notifier, e
 		party := contacts.Party{TenantID: d.TenantID, ChildID: d.ChildID}
 		switch n.Kind {
 		case webpush.KindTurn, webpush.KindInvite:
-			return opt.games != nil && opt.games.Waiting(games.Principal{Party: party, DeviceID: d.DeviceID}, n.ID, n.Kind == webpush.KindInvite)
+			p := games.Principal{Party: party, DeviceID: d.DeviceID}
+			invite := n.Kind == webpush.KindInvite
+			return opt.games != nil && opt.games.Waiting(p, n.ID, invite) || opt.fours != nil && opt.fours.Waiting(p, n.ID, invite)
 		case webpush.KindMessage:
 		default:
 			return false
@@ -341,6 +348,7 @@ type purgingContacts struct {
 	messages *messages.Store     // nil when the children's chat is off
 	guardian *guardianchat.Store // nil when the guardians' chat is off
 	games    *games.Store        // nil when chess is off
+	fours    *games.Store        // nil when four in a row is off
 }
 
 func (p purgingContacts) Remove(guardianID, tenantID, childID, linkID string) error {
@@ -353,8 +361,11 @@ func (p purgingContacts) Remove(guardianID, tenantID, childID, linkID string) er
 		}
 	}
 	// The children's games end with the contact.
-	if p.games != nil {
-		if err := p.games.Compact(); err != nil {
+	for _, g := range []*games.Store{p.games, p.fours} {
+		if g == nil {
+			continue
+		}
+		if err := g.Compact(); err != nil {
 			log.Printf("game purge after contact removal failed; it will be retried at the next compaction")
 		}
 	}
@@ -455,6 +466,9 @@ func newEraser(families *familystore.Store, directory *guardiandirectory.Directo
 	if opt.practice != nil {
 		cfg.Before = append(cfg.Before, erasure.Dependent{Name: "practice games", Store: opt.practice})
 	}
+	if opt.foursPractice != nil {
+		cfg.Before = append(cfg.Before, erasure.Dependent{Name: "practice games of four in a row", Store: opt.foursPractice})
+	}
 	if opt.ratings != nil {
 		cfg.Before = append(cfg.Before, erasure.Dependent{Name: "chess ratings", Store: opt.ratings})
 	}
@@ -463,6 +477,9 @@ func newEraser(families *familystore.Store, directory *guardiandirectory.Directo
 	}
 	if opt.games != nil {
 		cfg.Logs = append(cfg.Logs, erasure.Log{Name: "chess games", Log: opt.games})
+	}
+	if opt.fours != nil {
+		cfg.Logs = append(cfg.Logs, erasure.Log{Name: "games of four in a row", Log: opt.fours})
 	}
 	if opt.guardianChat != nil {
 		cfg.Logs = append(cfg.Logs, erasure.Log{Name: "the guardians' chat", Log: opt.guardianChat})
@@ -501,8 +518,11 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 			return nil, err
 		}
 		// A child is told when it is invited to a game or it is its move.
-		if opt.games != nil {
-			opt.games.SetNotifier(func(g games.Notice) {
+		for _, store := range []*games.Store{opt.games, opt.fours} {
+			if store == nil {
+				continue
+			}
+			store.SetNotifier(func(g games.Notice) {
 				kind := webpush.KindTurn
 				if g.Invite {
 					kind = webpush.KindInvite
@@ -588,6 +608,20 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 			}
 			familyOptions.FamilyGames = opt.games
 		}
+	}
+	if opt.fours != nil {
+		if opt.games == nil {
+			return nil, errors.New("four in a row requires chess, whose settings it shares")
+		}
+		if opt.guardianChat != nil {
+			if err := opt.fours.EnableFamilies(store, directory); err != nil {
+				return nil, err
+			}
+			familyOptions.FamilyFours = opt.fours
+		}
+	}
+	if opt.foursPractice != nil && opt.fours == nil {
+		return nil, errors.New("practice of four in a row requires four in a row")
 	}
 	if opt.ratings != nil {
 		if opt.games == nil {
@@ -693,11 +727,14 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 		if notifier != nil {
 			guardianChat = notifyingGuardianChat{Store: opt.guardianChat, notify: notifier.Notify}
 		}
-		var chatGames familyweb.FamilyGames
+		var chatGames, chatFours familyweb.FamilyGames
 		if familyOptions.FamilyGames != nil {
 			chatGames = opt.games
 		}
-		chatRoutes, err := familyweb.NewChatPagesWithGames(auth, guardianChat, store, chosenNames, looks, chatGames)
+		if familyOptions.FamilyFours != nil {
+			chatFours = opt.fours
+		}
+		chatRoutes, err := familyweb.NewChatPagesWithBoardGames(auth, guardianChat, store, chosenNames, looks, chatGames, chatFours)
 		if err != nil {
 			return nil, err
 		}
@@ -727,11 +764,19 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 			mux.Handle("/family/chess.js", playRoutes)
 			mux.Handle("/family/chess-utils.js", playRoutes)
 		}
+		if familyOptions.FamilyFours != nil {
+			foursRoutes, err := familyweb.NewFoursPages(auth, opt.fours, store, looks)
+			if err != nil {
+				return nil, err
+			}
+			mux.Handle("/family/fours/", foursRoutes)
+			mux.Handle("/family/fours.js", foursRoutes)
+		}
 	}
 	if opt.contacts != nil {
 		var contactStore familyweb.ContactStore = opt.contacts
 		if opt.messages != nil || opt.guardianChat != nil || opt.games != nil {
-			contactStore = purgingContacts{Store: opt.contacts, messages: opt.messages, guardian: opt.guardianChat, games: opt.games}
+			contactStore = purgingContacts{Store: opt.contacts, messages: opt.messages, guardian: opt.guardianChat, games: opt.games, fours: opt.fours}
 		}
 		var contactRoutes http.Handler
 		if opt.reports != nil {
@@ -793,6 +838,12 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 		}
 		if opt.practice != nil {
 			childOptions.Practice = opt.practice
+		}
+		if opt.fours != nil {
+			childOptions.Fours = opt.fours
+		}
+		if opt.foursPractice != nil {
+			childOptions.FoursPractice = opt.foursPractice
 		}
 		if opt.ratings != nil {
 			childOptions.Ratings = opt.ratings
@@ -859,6 +910,8 @@ func main() {
 	playPath := flag.String("play", os.Getenv("YAPUNO_PLAY_FILE"), "optional private file for the games guardians allow per child; requires the games log")
 	ratingsPath := flag.String("ratings", os.Getenv("YAPUNO_RATINGS_FILE"), "optional private file for each child's private chess rating; requires the games log")
 	practicePath := flag.String("practice", os.Getenv("YAPUNO_PRACTICE_FILE"), "optional private file for practice games against the computer; requires the games log")
+	foursPath := flag.String("fours", os.Getenv("YAPUNO_FOURS_FILE"), "optional private log of games of four in a row; requires the games log")
+	foursPracticePath := flag.String("fours-practice", os.Getenv("YAPUNO_FOURS_PRACTICE_FILE"), "optional private file for four in a row against the computer; requires the four-in-a-row log")
 	gamesPath := flag.String("games", os.Getenv("YAPUNO_GAMES_FILE"), "optional private log of chess games between approved contacts; requires the play file, pairing and contacts")
 	appearancePath := flag.String("appearance", os.Getenv("YAPUNO_APPEARANCE_FILE"), "optional private file for saved looks (theme and figure)")
 	pushKeyPath := flag.String("push-key", os.Getenv("YAPUNO_PUSH_KEY_FILE"), "optional private VAPID key (0600, create with yapuno-pushkey); requires -push-subscriptions")
@@ -997,6 +1050,25 @@ func main() {
 			log.Fatal("practice file unavailable, insecure or corrupt")
 		}
 	}
+	var foursStore *games.Store
+	if *foursPath != "" {
+		if gameStore == nil {
+			log.Fatal("YAPUNO_FOURS_FILE requires YAPUNO_PLAY_FILE and YAPUNO_GAMES_FILE")
+		}
+		if foursStore, err = games.OpenVariant(games.Fours, *foursPath, contactStore, pairingStore, store, playSettings, time.Now); err != nil {
+			log.Fatal("four-in-a-row log unavailable, insecure or corrupt")
+		}
+		defer foursStore.Close()
+	}
+	var foursPracticeStore *practice.FoursStore
+	if *foursPracticePath != "" {
+		if foursStore == nil {
+			log.Fatal("YAPUNO_FOURS_PRACTICE_FILE requires YAPUNO_FOURS_FILE")
+		}
+		if foursPracticeStore, err = practice.OpenFours(*foursPracticePath, pairingStore, store, playSettings, time.Now); err != nil {
+			log.Fatal("four-in-a-row practice file unavailable, insecure or corrupt")
+		}
+	}
 	var pushKey *webpush.Key
 	var pushStore *webpush.Store
 	if *pushKeyPath != "" || *pushPath != "" {
@@ -1028,7 +1100,7 @@ func main() {
 			log.Fatal("guardian session file unavailable, insecure or corrupt")
 		}
 	}
-	application, err := newApp(*origin, store, directory, sender, sessions, optionalStores{pairing: pairingStore, appearance: appearanceStore, contacts: contactStore, messages: messageStore, guardianLocks: guardianLocks, reports: reportStore, signup: signupStore, guardianChat: guardianChatStore, guardianNames: guardianNameStore, play: playSettings, games: gameStore, practice: practiceStore, ratings: ratingStore, pushKey: pushKey, push: pushStore})
+	application, err := newApp(*origin, store, directory, sender, sessions, optionalStores{pairing: pairingStore, appearance: appearanceStore, contacts: contactStore, messages: messageStore, guardianLocks: guardianLocks, reports: reportStore, signup: signupStore, guardianChat: guardianChatStore, guardianNames: guardianNameStore, play: playSettings, games: gameStore, practice: practiceStore, fours: foursStore, foursPractice: foursPracticeStore, ratings: ratingStore, pushKey: pushKey, push: pushStore})
 	if err != nil {
 		log.Fatalf("invalid HTTPS origin or dependencies: %v", err)
 	}

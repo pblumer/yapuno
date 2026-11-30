@@ -63,7 +63,7 @@
   const SENTENCES = [
     ["message", "Du hast eine neue Nachricht."],
     ["turn", "Du bist am Zug."],
-    ["invite", "Du wurdest zu einer Schachpartie eingeladen."],
+    ["invite", "Du wurdest zu einem Spiel eingeladen."],
   ];
   function noticeText(kinds) {
     if (!kinds || typeof kinds !== "object") return NEUTRAL;

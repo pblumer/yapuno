@@ -19,9 +19,9 @@ type GameSettings interface {
 	SetEnabled(guardianID, tenantID, childID, game string, on bool) error
 }
 
-// NewGamePages serves "Spiele": a guardian switches chess off, or on again,
-// for one of their children. Chess is allowed until a guardian switches it
-// off. Guardian and tenant come from the session; the child is
+// NewGamePages serves "Spiele": a guardian switches chess or four in a row
+// off, or on again, for one of their children. Each game is allowed until a
+// guardian switches it off. Guardian and tenant come from the session; the child is
 // named by the request and authorized by the store. looks may be nil.
 func NewGamePages(auth Authenticator, settings GameSettings, families FamilyStore, looks AppearanceStore) (http.Handler, error) {
 	if auth == nil || settings == nil || families == nil {
@@ -43,8 +43,10 @@ type gameHandler struct {
 
 // gameNotices are the only texts a redirect can select.
 var gameNotices = map[string]string{
-	"on":  "Schach ist jetzt erlaubt.",
-	"off": "Schach ist jetzt nicht mehr erlaubt. Laufende Partien sind ab sofort gesperrt.",
+	"on":        "Schach ist jetzt erlaubt.",
+	"off":       "Schach ist jetzt nicht mehr erlaubt. Laufende Partien sind ab sofort gesperrt.",
+	"fours-on":  "Vier gewinnt ist jetzt erlaubt.",
+	"fours-off": "Vier gewinnt ist jetzt nicht mehr erlaubt. Laufende Partien sind ab sofort gesperrt.",
 }
 
 var gamePage = template.Must(template.New("games").Parse(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Yapuno – Spiele</title><style>{{.CSS}}</style></head><body><main class="yp-page" data-yp-skin="{{.Skin}}"><div class="yp-shell">
@@ -55,15 +57,20 @@ var gamePage = template.Must(template.New("games").Parse(`<!doctype html><html l
 <p class="yp-status">{{if .Chess}}Erlaubt{{else}}Nicht erlaubt{{end}}</p>
 <form method="post" action="/family/games"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="child_id" value="{{.Child}}"><input type="hidden" name="game" value="chess">{{if .Chess}}<input type="hidden" name="enabled" value="no"><button class="yp-secondary" type="submit">Schach nicht mehr erlauben</button>{{else}}<input type="hidden" name="enabled" value="yes"><button type="submit">Schach erlauben</button>{{end}}</form>
 </section>
+<section aria-labelledby="yp-fours"><h2 id="yp-fours">Vier gewinnt</h2>
+<p class="yp-status">{{if .Fours}}Erlaubt{{else}}Nicht erlaubt{{end}}</p>
+<form method="post" action="/family/games"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="child_id" value="{{.Child}}"><input type="hidden" name="game" value="fours">{{if .Fours}}<input type="hidden" name="enabled" value="no"><button class="yp-secondary" type="submit">Vier gewinnt nicht mehr erlauben</button>{{else}}<input type="hidden" name="enabled" value="yes"><button type="submit">Vier gewinnt erlauben</button>{{end}}</form>
+</section>
 <section aria-labelledby="yp-what"><h2 id="yp-what">Was das bedeutet</h2><ul class="yp-facts">
-<li>Schach ist für jedes Kind erlaubt, bis du es ausschaltest. Du kannst es jederzeit wieder einschalten.</li>
-<li>{{.Name}} kann nur mit Kindern aus der eigenen Crew spielen, also mit Kindern, denen beide Familien zugestimmt haben. Fremde gibt es im Spiel nicht.</li>
-<li>Eine Partie ist nur möglich, solange auch die Eltern des anderen Kindes Schach nicht ausgeschaltet haben.</li>
+<li>Jedes Spiel ist für jedes Kind erlaubt, bis du es ausschaltest. Du kannst es jederzeit wieder einschalten. Die beiden Spiele schaltest du getrennt.</li>
+<li>{{.Name}} kann nur mit Kindern aus der eigenen Crew spielen, also mit Kindern, denen beide Familien zugestimmt haben, und mit euch Eltern. Fremde gibt es im Spiel nicht.</li>
+<li>Eine Partie ist nur möglich, solange auch die Eltern des anderen Kindes dieses Spiel nicht ausgeschaltet haben.</li>
+<li>Vier gewinnt wird als Fernspiel oder live mit 5 Minuten pro Person gespielt, ohne Tipps und ohne Remis-Angebote. Gegen den Computer gibt es drei Stufen und keine Wertung.</li>
 <li>Gespielt wird als Fernschach (jeder zieht, wann es passt) oder live mit Schachuhr.</li>
 <li>Im Spiel gibt es keinen Chat und keine Texte, nur Züge, Remis-Angebote und Aufgeben.</li>
 <li>Wer einlädt, kann «Mit Tipps» wählen: Dann darf jedes Kind drei Tipps pro Partie nehmen, und beide sehen, wer wie viele genutzt hat.</li>
 <li>Ist Schach erlaubt, kann {{.Name}} auch allein gegen den Computer üben, mit Tipps und Zug zurücknehmen, wo die Installation das anbietet.</li>
-<li>Schaltest du Schach aus, kann {{.Name}} ab sofort weder neue Partien beginnen noch laufende ansehen oder weiterspielen. Schreiben bleibt davon unberührt.</li>
+<li>Schaltest du ein Spiel aus, kann {{.Name}} es ab sofort weder neu beginnen noch laufende Partien ansehen oder weiterspielen. Schreiben bleibt davon unberührt.</li>
 <li>Ein Zeitlimit für das Spielen gibt es noch nicht.</li>
 </ul></section>
 <p class="yp-muted">Vorschau mit synthetischen Profilen.</p>
@@ -123,9 +130,9 @@ func (h *gameHandler) view(w http.ResponseWriter, r *http.Request) {
 	_ = gamePage.Execute(w, struct {
 		Skin, Name, Child, CSRF, Notice string
 		CSS                             template.CSS
-		Chess                           bool
+		Chess, Fours                    bool
 	}{Skin: skinID, Name: name, Child: child, CSRF: p.CSRFToken, Notice: gameNotices[query.Get("done")], CSS: css,
-		Chess: h.settings.Enabled(p.TenantID, child, play.GameChess)})
+		Chess: h.settings.Enabled(p.TenantID, child, play.GameChess), Fours: h.settings.Enabled(p.TenantID, child, play.GameFours)})
 }
 
 func (h *gameHandler) save(w http.ResponseWriter, r *http.Request) {
@@ -163,6 +170,9 @@ func (h *gameHandler) save(w http.ResponseWriter, r *http.Request) {
 	done := "off"
 	if on {
 		done = "on"
+	}
+	if form.Get("game") == play.GameFours {
+		done = "fours-" + done
 	}
 	http.Redirect(w, r, "/family/games?child_id="+url.QueryEscape(child)+"&done="+done, http.StatusSeeOther)
 }

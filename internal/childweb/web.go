@@ -22,9 +22,11 @@ import (
 	"github.com/pblumer/yapuno/internal/appearance"
 	"github.com/pblumer/yapuno/internal/authz"
 	"github.com/pblumer/yapuno/internal/chatpage"
+	"github.com/pblumer/yapuno/internal/chesspage"
 	"github.com/pblumer/yapuno/internal/childsession"
 	"github.com/pblumer/yapuno/internal/contacts"
 	"github.com/pblumer/yapuno/internal/fontassets"
+	"github.com/pblumer/yapuno/internal/fourspage"
 	"github.com/pblumer/yapuno/internal/games"
 	"github.com/pblumer/yapuno/internal/rating"
 	"github.com/pblumer/yapuno/internal/sameorigin"
@@ -93,6 +95,10 @@ type Options struct {
 	Ratings Ratings
 	// Practice enables chess against the computer.
 	Practice Practice
+	// Fours enables four in a row with contacts and guardians, like Games.
+	Fours Games
+	// FoursPractice enables four in a row against the computer.
+	FoursPractice FoursPractice
 	// Push lets a child switch content-free notifications on for its device.
 	Push Push
 }
@@ -115,6 +121,8 @@ type handler struct {
 	sessions Sessions
 	children Children
 	opt      Options
+	// chess and fours are nil when the game is off.
+	chess, fours *board
 }
 
 // New mounts the child pages under /child.
@@ -134,13 +142,19 @@ func New(sessions Sessions, children Children, opt Options) (http.Handler, error
 	if opt.ReportNotices && opt.Reports == nil {
 		return nil, errors.New("report notices require reporting")
 	}
-	if opt.Games != nil && opt.Contacts == nil {
+	if (opt.Games != nil || opt.Fours != nil) && opt.Contacts == nil {
 		return nil, errors.New("games require the contact store")
 	}
 	if !opt.Push.valid() {
 		return nil, errors.New("notifications require both the key and the subscriptions")
 	}
 	h := &handler{sessions: sessions, children: children, opt: opt}
+	if opt.Games != nil {
+		h.chess = chessBoard(opt.Games)
+	}
+	if opt.Fours != nil {
+		h.fours = foursBoard(opt.Fours)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /child", h.home)
 	mux.HandleFunc("GET /child/app.js", h.asset(appJS))
@@ -177,10 +191,21 @@ func New(sessions Sessions, children Children, opt Options) (http.Handler, error
 		mux.HandleFunc("POST /child/chat/{id}/messages", h.sendJSON)
 	}
 	if opt.Games != nil {
-		h.mountPlay(mux)
+		mux.HandleFunc("GET /child/chess.js", h.asset(chesspage.JS))
+		mux.HandleFunc("GET /child/chess-utils.js", h.asset(chesspage.UtilsJS))
+		h.mountPlay(mux, h.chess)
 	}
 	if opt.Practice != nil {
 		h.mountPractice(mux)
+	}
+	if opt.Fours != nil || opt.FoursPractice != nil {
+		mux.HandleFunc("GET /child/fours.js", h.asset(fourspage.JS))
+	}
+	if opt.Fours != nil {
+		h.mountPlay(mux, h.fours)
+	}
+	if opt.FoursPractice != nil {
+		h.mountFoursPractice(mux)
 	}
 	// Blocking and reporting exist for contacts between children only.
 	if opt.Messages != nil && opt.Contacts != nil {
@@ -358,6 +383,9 @@ const homeCSS = `body{margin:0}
 .yp-crew a{flex:1;display:flex;align-items:center;gap:.8rem;min-height:64px;padding:.7rem .9rem;border-radius:var(--yp-radius);color:var(--yp-text);text-decoration:none}
 .yp-crew a:focus-visible{outline:3px solid var(--yp-focus);outline-offset:2px}
 .yp-crew a.yp-play-link{flex:none;flex-direction:column;justify-content:center;gap:0;min-width:64px;padding:.4rem .6rem;border-left:2px solid var(--yp-line);border-radius:0 var(--yp-radius) var(--yp-radius) 0;font-size:1.6rem;line-height:1}
+.yp-svg{display:inline-grid;place-items:center}
+.yp-svg svg{width:26px;height:26px}
+.yp-initial.yp-svg svg{width:24px;height:24px}
 .yp-crew a.yp-play-link small{font-size:.7rem;font-weight:800;color:var(--yp-accent-text);text-align:center}
 .yp-go{margin-left:auto;color:var(--yp-accent-text);font-size:1.4rem}
 .yp-crew svg{flex:none}
@@ -375,7 +403,7 @@ const homeCSS = `body{margin:0}
 .yp-alert{border:2px solid var(--yp-danger-text)}
 `
 
-var homePage = template.Must(template.New("child-home").Parse(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>Yapuno</title>` + appHead + `<style>{{.CSS}}</style></head><body>
+var homePage = template.Must(template.New("child-home").Funcs(template.FuncMap{"fours": func() template.HTML { return chatpage.IconFours }}).Parse(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>Yapuno</title>` + appHead + `<style>{{.CSS}}</style></head><body>
 <main class="yp-child" data-yp-skin="{{.Skin}}"><div class="yp-shell">
 <header class="yp-top"><div class="yp-logo">ya<span>puno</span></div>{{if .LookHref}}<a class="yp-me" href="{{.LookHref}}" aria-label="Mein Look">{{.Figure}}</a>{{else}}{{.Figure}}{{end}}</header>
 <h1>Hoi {{.Name}}!</h1>
@@ -385,21 +413,23 @@ var homePage = template.Must(template.New("child-home").Parse(`<!doctype html><h
 {{if .Crew}}<ul class="yp-crew">{{range .Crew}}<li>{{if .Chat}}<a href="/child/chat/{{.Chat}}">{{template "face" .}}<span>{{.Name}}</span><span class="yp-go" aria-hidden="true">›</span></a>{{else}}{{template "face" .}}<span>{{.Name}}</span>{{end}}{{template "play" .}}</li>{{end}}</ul>{{else}}<p class="yp-empty">Noch niemand in deiner Crew. Deine Eltern können dich mit anderen Kindern verbinden.</p>{{end}}
 <p class="yp-muted">In deiner Crew sind nur Kinder, denen beide Familien zugestimmt haben. Fremde können dich nicht finden.</p>
 {{if .Rating}}<p class="yp-note" id="yp-rating">Deine Schachwertung: <strong>{{.Rating}}</strong>{{if .RatingNote}} ({{.RatingNote}}){{end}}. Nur du siehst diese Zahl. Sie zeigt, wie du dich verbesserst, nicht wer besser ist.</p>{{end}}
-{{if .Practice}}<h2>Üben</h2><ul class="yp-crew"><li><a href="/child/practice"><span class="yp-initial" aria-hidden="true">♞&#xFE0E;</span><span>Schach gegen den Computer</span><span class="yp-go" aria-hidden="true">›</span></a></li></ul>{{end}}
+{{if or .Practice .FoursPractice}}<h2>Üben</h2><ul class="yp-crew">{{if .Practice}}<li><a href="/child/practice"><span class="yp-initial" aria-hidden="true">♞&#xFE0E;</span><span>Schach gegen den Computer</span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}{{if .FoursPractice}}<li><a href="/child/fours-practice"><span class="yp-initial yp-svg" aria-hidden="true">{{fours}}</span><span>Vier gewinnt gegen den Computer</span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}</ul>{{end}}
 {{if .Blocked}}<h2>Blockiert</h2><ul class="yp-crew">{{range .Blocked}}<li><span class="yp-initial" aria-hidden="true">{{.Initial}}</span><span>{{.Name}}</span></li>{{end}}</ul><p class="yp-muted">Ihr könnt euch nicht schreiben. Nur deine Eltern können eine Blockierung aufheben.</p>{{end}}
 <p class="yp-note">{{if .Chats}}Tippe auf einen Namen, um zu schreiben. Das hier ist eine Vorschau.{{else}}Nachrichten schreiben kommt bald. Das hier ist eine Vorschau.{{end}}</p>
 {{if .LookHref}}<p><a class="yp-link" href="{{.LookHref}}">Mein Look ändern</a></p>{{end}}
 {{if .Notifications}}<p><a class="yp-link" href="/child/notifications">Benachrichtigungen</a></p>{{end}}
 <form method="post" action="/child/session/logout"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><button type="submit">Auf diesem Gerät abmelden</button></form>
-</div></main></body></html>{{define "play"}}{{if .Play}}<a class="yp-play-link" href="/child/play/{{.Play}}" aria-label="Schach mit {{.Name}}{{if .PlayNote}}: {{.PlayNote}}{{end}}"><span aria-hidden="true">♞&#xFE0E;</span>{{if .PlayNote}}<small aria-hidden="true">{{.PlayNote}}</small>{{end}}</a>{{end}}{{end}}{{define "face"}}{{if .Figure}}{{.Figure}}{{else}}<span class="yp-initial" aria-hidden="true">{{.Initial}}</span>{{end}}{{end}}`))
+</div></main></body></html>{{define "play"}}{{if .Play}}<a class="yp-play-link" href="/child/play/{{.Play}}" aria-label="Schach mit {{.Name}}{{if .PlayNote}}: {{.PlayNote}}{{end}}"><span aria-hidden="true">♞&#xFE0E;</span>{{if .PlayNote}}<small aria-hidden="true">{{.PlayNote}}</small>{{end}}</a>{{end}}{{if .Fours}}<a class="yp-play-link" href="/child/fours/{{.Fours}}" aria-label="Vier gewinnt mit {{.Name}}{{if .FoursNote}}: {{.FoursNote}}{{end}}"><span class="yp-svg" aria-hidden="true">{{fours}}</span>{{if .FoursNote}}<small aria-hidden="true">{{.FoursNote}}</small>{{end}}</a>{{end}}{{end}}{{define "face"}}{{if .Figure}}{{.Figure}}{{else}}<span class="yp-initial" aria-hidden="true">{{.Initial}}</span>{{end}}{{end}}`))
 
 type crewMember struct {
 	Name     string
 	Initial  string
-	Chat     string        // conversation id when messaging is enabled
-	Play     string        // contact id when the two may play chess
-	PlayNote string        // "Einladung", "Du bist am Zug" or empty
-	Figure   template.HTML // the contact's figure, when looks are enabled
+	Chat     string // conversation id when messaging is enabled
+	Play     string // contact id when the two may play chess
+	PlayNote string // "Einladung", "Du bist am Zug" or empty
+	// Fours and FoursNote are the same for four in a row.
+	Fours, FoursNote string
+	Figure           template.HTML // the contact's figure, when looks are enabled
 }
 
 func (h *handler) home(w http.ResponseWriter, r *http.Request) {
@@ -440,8 +470,11 @@ func (h *handler) home(w http.ResponseWriter, r *http.Request) {
 			if h.opt.Messages != nil {
 				member.Chat = c.ID
 			}
-			if note, ok := h.playNote(s, c.ID); ok {
+			if note, ok := h.playNote(h.chess, s, c.ID); ok {
 				member.Play, member.PlayNote = c.ID, note
+			}
+			if note, ok := h.playNote(h.fours, s, c.ID); ok {
+				member.Fours, member.FoursNote = c.ID, note
 			}
 			crew = append(crew, member)
 		}
@@ -472,12 +505,13 @@ func (h *handler) home(w http.ResponseWriter, r *http.Request) {
 		Notifications    bool
 		LookHref         string
 		Practice         bool
+		FoursPractice    bool
 		Rating           int
 		RatingNote       string
 	}{
 		Rating: rated.Value, RatingNote: ratingNote(rated),
-		Practice: h.mayPractice(s),
-		Skin:     def.ID, Name: name, CSRF: s.CSRFToken, Notice: fixedNotice(r, homeNotices), Blocked: blocked,
+		Practice: h.mayPractice(s), FoursPractice: h.mayFoursPractice(s),
+		Skin: def.ID, Name: name, CSRF: s.CSRFToken, Notice: fixedNotice(r, homeNotices), Blocked: blocked,
 		// Validated first-party skin tokens and fixed component rules only.
 		CSS:    template.CSS(fontassets.FaceCSS(def.Typography.Heading, def.Typography.Body) + ".yp-child{" + decls + "}\n" + homeCSS),
 		Figure: figure, Crew: crew, Parents: h.parents(s), Chats: h.opt.Messages != nil, Notifications: h.opt.Push.enabled(), LookHref: lookHref,
@@ -511,8 +545,11 @@ func (h *handler) parents(s childsession.Session) []crewMember {
 		member := crewMember{Name: t.Name, Initial: initialOf(t.Name), Chat: t.ID, Figure: h.guardianFigure(t.Guardian)}
 		if t.Guardian.Kind == appearance.KindGuardian && t.Guardian.TenantID == s.TenantID {
 			scope := games.FamilyScope(s.TenantID, t.Guardian.ID, s.ChildID)
-			if note, ok := h.playNote(s, scope); ok {
+			if note, ok := h.playNote(h.chess, s, scope); ok {
 				member.Play, member.PlayNote = scope, note
+			}
+			if note, ok := h.playNote(h.fours, s, scope); ok {
+				member.Fours, member.FoursNote = scope, note
 			}
 		}
 		out = append(out, member)

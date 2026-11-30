@@ -13,11 +13,12 @@ import (
 	"github.com/pblumer/yapuno/internal/chesspage"
 	"github.com/pblumer/yapuno/internal/childsession"
 	"github.com/pblumer/yapuno/internal/contacts"
+	"github.com/pblumer/yapuno/internal/fourspage"
 	"github.com/pblumer/yapuno/internal/games"
 	"github.com/pblumer/yapuno/internal/review"
 )
 
-// Games stores chess games. It must authorize every call from current
+// Games stores games of one kind (chess, four in a row). It must authorize every call from current
 // contact, block, profile, device and guardian-enablement state.
 type Games interface {
 	Invite(p games.Principal, contactID, clientID string, mode games.Mode, tips bool) (games.View, error)
@@ -30,22 +31,59 @@ func gamePrincipal(s childsession.Session) games.Principal {
 	return games.Principal{Party: contacts.Party{TenantID: s.TenantID, ChildID: s.ChildID}, DeviceID: s.DeviceID}
 }
 
-func (h *handler) mountPlay(mux *http.ServeMux) {
-	mux.HandleFunc("GET /child/chess.js", h.asset(chesspage.JS))
-	mux.HandleFunc("GET /child/chess-utils.js", h.asset(chesspage.UtilsJS))
-	mux.HandleFunc("GET /child/play/{id}", h.playView)
-	mux.HandleFunc("GET /child/play/{id}/state", h.playState)
-	mux.HandleFunc("POST /child/play/{id}/invite", h.playInvite)
-	mux.HandleFunc("POST /child/play/{id}/act", h.playAct)
+// board is one kind of game between two people: its store, its path and
+// its page.
+type board struct {
+	store Games
+	// path is "/child/play/" or "/child/fours/".
+	path string
+	// render writes the page of the game; v is nil without a game.
+	render  func(w http.ResponseWriter, status int, base boardPage, v *games.View) error
+	explain func(error, games.ActionKind) (int, string)
+}
+
+// boardPage is what every game page shows besides the game.
+type boardPage struct {
+	Peer                     string
+	Figure                   template.HTML
+	Skin, Path, CSRF, Client string
+	Alert, Moved             string
+}
+
+func chessBoard(store Games) *board {
+	return &board{store: store, path: "/child/play/", explain: chesspage.Explain,
+		render: func(w http.ResponseWriter, status int, b boardPage, v *games.View) error {
+			in := chesspage.Input{Peer: b.Peer, PeerFigure: b.Figure, Skin: b.Skin, Home: "/child", Path: b.Path, Assets: "/child",
+				CSRF: b.CSRF, ClientID: b.Client, Alert: b.Alert, Moved: b.Moved, View: v}
+			if v != nil && v.Phase == games.Finished && len(v.Moves) > 0 {
+				in.Reviewed, in.Review = true, review.Cached(v.Moves, v.YourColor)
+			}
+			return chesspage.Render(w, status, chesspage.Build(in))
+		}}
+}
+
+func foursBoard(store Games) *board {
+	return &board{store: store, path: "/child/fours/", explain: fourspage.Explain,
+		render: func(w http.ResponseWriter, status int, b boardPage, v *games.View) error {
+			return fourspage.Render(w, status, fourspage.Build(fourspage.Input{Peer: b.Peer, PeerFigure: b.Figure, Skin: b.Skin,
+				Home: "/child", Path: b.Path, Assets: "/child", CSRF: b.CSRF, ClientID: b.Client, Alert: b.Alert, View: v}))
+		}}
+}
+
+func (h *handler) mountPlay(mux *http.ServeMux, b *board) {
+	mux.HandleFunc("GET "+b.path+"{id}", func(w http.ResponseWriter, r *http.Request) { h.playView(b, w, r) })
+	mux.HandleFunc("GET "+b.path+"{id}/state", func(w http.ResponseWriter, r *http.Request) { h.playState(b, w, r) })
+	mux.HandleFunc("POST "+b.path+"{id}/invite", func(w http.ResponseWriter, r *http.Request) { h.playInvite(b, w, r) })
+	mux.HandleFunc("POST "+b.path+"{id}/act", func(w http.ResponseWriter, r *http.Request) { h.playAct(b, w, r) })
 }
 
 // playNote is the short hint next to a contact on the home page. ok is
-// false when the two children may not play chess right now.
-func (h *handler) playNote(s childsession.Session, contactID string) (string, bool) {
-	if h.opt.Games == nil {
+// false when the two may not play this game right now.
+func (h *handler) playNote(b *board, s childsession.Session, contactID string) (string, bool) {
+	if b == nil {
 		return "", false
 	}
-	v, found, err := h.opt.Games.Latest(gamePrincipal(s), contactID)
+	v, found, err := b.store.Latest(gamePrincipal(s), contactID)
 	if err != nil {
 		return "", false
 	}
@@ -60,8 +98,6 @@ func (h *handler) playNote(s childsession.Session, contactID string) (string, bo
 	return "", true
 }
 
-// renderPlay writes the chess page for one of the child's own contacts.
-// A child that may not play with this contact is sent back home.
 // playPeer names the other player of a scope: a child of one of the
 // child's own contacts, or one of the child's own guardians.
 func (h *handler) playPeer(s childsession.Session, scope string) (string, template.HTML, bool) {
@@ -89,13 +125,15 @@ func (h *handler) familyGame(s childsession.Session, scope string) (FamilyThread
 	return FamilyThread{}, false
 }
 
-func (h *handler) renderPlay(w http.ResponseWriter, r *http.Request, s childsession.Session, contactID string, status int, alert, moved string) {
+// renderPlay writes the game page for a contact or a guardian of the child.
+// A child that may not play there is sent back home.
+func (h *handler) renderPlay(b *board, w http.ResponseWriter, r *http.Request, s childsession.Session, contactID string, status int, alert, moved string) {
 	name, figure, ok := h.playPeer(s, contactID)
 	if !ok {
 		http.Redirect(w, r, "/child", http.StatusSeeOther)
 		return
 	}
-	v, found, err := h.opt.Games.Latest(gamePrincipal(s), contactID)
+	v, found, err := b.store.Latest(gamePrincipal(s), contactID)
 	if err != nil {
 		http.Redirect(w, r, "/child", http.StatusSeeOther)
 		return
@@ -109,22 +147,19 @@ func (h *handler) renderPlay(w http.ResponseWriter, r *http.Request, s childsess
 	if h.opt.Looks != nil {
 		pref = h.opt.Looks.Get(appearance.Subject{Kind: appearance.KindChild, TenantID: s.TenantID, ID: s.ChildID})
 	}
-	in := chesspage.Input{Peer: name, PeerFigure: figure,
-		Skin: pref.Skin, Home: "/child", Path: "/child/play/" + contactID, Assets: "/child",
-		CSRF: s.CSRFToken, ClientID: clientID, Alert: alert, Moved: moved}
+	var view *games.View
 	if found {
-		in.View = &v
-		if v.Phase == games.Finished && len(v.Moves) > 0 {
-			in.Reviewed, in.Review = true, review.Cached(v.Moves, v.YourColor)
-		}
+		view = &v
 	}
 	headers(w, true)
-	if err := chesspage.Render(w, status, chesspage.Build(in)); err != nil {
+	base := boardPage{Peer: name, Figure: figure, Skin: pref.Skin, Path: b.path + contactID, CSRF: s.CSRFToken,
+		Client: clientID, Alert: alert, Moved: moved}
+	if err := b.render(w, status, base, view); err != nil {
 		http.Error(w, "Unable to display game", http.StatusInternalServerError)
 	}
 }
 
-func (h *handler) playView(w http.ResponseWriter, r *http.Request) {
+func (h *handler) playView(b *board, w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !conversationPattern.MatchString(id) {
 		headers(w, false)
@@ -137,12 +172,12 @@ func (h *handler) playView(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/child", http.StatusSeeOther)
 		return
 	}
-	h.renderPlay(w, r, s, id, http.StatusOK, "", "")
+	h.renderPlay(b, w, r, s, id, http.StatusOK, "", "")
 }
 
 // playState answers the page's poll with a signature of what it shows. It
 // carries no identifiers of either child.
-func (h *handler) playState(w http.ResponseWriter, r *http.Request) {
+func (h *handler) playState(b *board, w http.ResponseWriter, r *http.Request) {
 	headers(w, false)
 	id := r.PathValue("id")
 	if !conversationPattern.MatchString(id) {
@@ -154,7 +189,7 @@ func (h *handler) playState(w http.ResponseWriter, r *http.Request) {
 		chatpage.JSONError(w, http.StatusUnauthorized, "signed_out")
 		return
 	}
-	v, found, err := h.opt.Games.Latest(gamePrincipal(s), id)
+	v, found, err := b.store.Latest(gamePrincipal(s), id)
 	if err != nil {
 		chatpage.JSONError(w, http.StatusForbidden, "not_allowed")
 		return
@@ -209,7 +244,7 @@ func (h *handler) childForm(w http.ResponseWriter, r *http.Request, fields ...st
 	return s, r.PostForm, true
 }
 
-func (h *handler) playInvite(w http.ResponseWriter, r *http.Request) {
+func (h *handler) playInvite(b *board, w http.ResponseWriter, r *http.Request) {
 	s, form, ok := h.playForm(w, r, "mode")
 	if !ok {
 		return
@@ -225,19 +260,19 @@ func (h *handler) playInvite(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid form", http.StatusBadRequest)
 		return
 	}
-	_, err := h.opt.Games.Invite(gamePrincipal(s), id, form.Get("client_id"), games.Mode(form.Get("mode")), tips)
+	_, err := b.store.Invite(gamePrincipal(s), id, form.Get("client_id"), games.Mode(form.Get("mode")), tips)
 	switch {
 	case err == nil:
-		http.Redirect(w, r, "/child/play/"+id, http.StatusSeeOther)
+		http.Redirect(w, r, b.path+id, http.StatusSeeOther)
 	case errors.Is(err, games.ErrForbidden):
 		http.Error(w, "Not allowed", http.StatusForbidden)
 	default:
-		status, alert := chesspage.Explain(err, "")
-		h.renderPlay(w, r, s, id, status, alert, "")
+		status, alert := b.explain(err, "")
+		h.renderPlay(b, w, r, s, id, status, alert, "")
 	}
 }
 
-func (h *handler) playAct(w http.ResponseWriter, r *http.Request) {
+func (h *handler) playAct(b *board, w http.ResponseWriter, r *http.Request) {
 	s, form, ok := h.playForm(w, r, "game", "kind")
 	if !ok {
 		return
@@ -251,19 +286,19 @@ func (h *handler) playAct(w http.ResponseWriter, r *http.Request) {
 	// The game must belong to the contact in the path; it is checked before
 	// anything is done, since the store authorizes by game only.
 	p := gamePrincipal(s)
-	current, err := h.opt.Games.Game(p, gameID)
+	current, err := b.store.Game(p, gameID)
 	if err != nil || current.Scope != id {
 		http.Error(w, "Not allowed", http.StatusForbidden)
 		return
 	}
-	_, _, err = h.opt.Games.Act(p, gameID, a)
+	_, _, err = b.store.Act(p, gameID, a)
 	switch {
 	case err == nil:
-		http.Redirect(w, r, "/child/play/"+id, http.StatusSeeOther)
+		http.Redirect(w, r, b.path+id, http.StatusSeeOther)
 	case errors.Is(err, games.ErrForbidden):
 		http.Error(w, "Not allowed", http.StatusForbidden)
 	default:
-		status, alert := chesspage.Explain(err, a.Kind)
-		h.renderPlay(w, r, s, id, status, alert, a.Move)
+		status, alert := b.explain(err, a.Kind)
+		h.renderPlay(b, w, r, s, id, status, alert, a.Move)
 	}
 }
