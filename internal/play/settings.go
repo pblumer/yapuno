@@ -19,7 +19,10 @@ const GameChess = "chess"
 // GameFours is four in a row ("Vier gewinnt").
 const GameFours = "fours"
 
-var knownGames = map[string]bool{GameChess: true, GameFours: true}
+// GameCode is the code-breaking game ("Codeknacker").
+const GameCode = "code"
+
+var knownGames = map[string]bool{GameChess: true, GameFours: true, GameCode: true}
 
 var (
 	ErrForbidden   = errors.New("not allowed to change games for this child")
