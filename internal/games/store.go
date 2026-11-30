@@ -1,8 +1,10 @@
-// Package games stores chess games between two children whose families
-// approved their contact and whose guardians enabled chess for each of them.
+// Package games stores two-player board games (chess, four in a row)
+// between two children whose families approved their contact and whose
+// guardians allow the game for each of them, or between a guardian and
+// their own child. One store holds one kind of game (a Variant).
 //
 // Every invitation, action and read is authorized again from current state
-// with authz.CanPlayGame. Rules and clocks are decided by the server: a
+// with authz.CanPlayGame or authz.CanPlayFamilyGame. Rules and clocks are decided by the server: a
 // client proposes a move, never its legality, the result or the time left.
 // An action is acknowledged only after it has been appended to the log and
 // synced to disk; retries with the same client id are idempotent.
@@ -10,7 +12,7 @@
 // Ends that follow from time alone (an expired invitation, a time-out, an
 // abandoned game) are derived from recorded server times whenever a game is
 // read or acted on; nothing needs to be written for them. See
-// docs/adr/draft-yapuno-play-chess.md.
+// docs/adr/draft-yapuno-play-chess.md and docs/adr/draft-yapuno-play-fours.md.
 package games
 
 import (
@@ -34,6 +36,7 @@ import (
 	"github.com/pblumer/yapuno/internal/contacts"
 	"github.com/pblumer/yapuno/internal/devicepairing"
 	"github.com/pblumer/yapuno/internal/familydashboard"
+	"github.com/pblumer/yapuno/internal/fours"
 	"github.com/pblumer/yapuno/internal/play"
 	"github.com/pblumer/yapuno/internal/rating"
 )
@@ -104,11 +107,6 @@ func (m Mode) Clock() (base, increment time.Duration, live bool) {
 	return 0, 0, false
 }
 
-func (m Mode) valid() bool {
-	_, _, live := m.Clock()
-	return live || m == Correspondence
-}
-
 // Phase of a game.
 type Phase uint8
 
@@ -135,6 +133,9 @@ const (
 	EndExpired      End = "expired"
 	EndAbandoned    End = "abandoned"
 	EndAborted      End = "aborted"
+	// Four in a row only.
+	EndFour End = "four-in-a-row"
+	EndFull End = "board-full"
 )
 
 // ActionKind is what a player does in a game.
@@ -166,6 +167,143 @@ type Action struct {
 	Ply      int
 	Level    int
 }
+
+// rules are the rules of one kind of game as the store needs them. Sides
+// are chess colours: White moves first in every game.
+type rules interface {
+	turn() chess.Color
+	// check says whether the side to move may play the move: ErrInvalid
+	// when it cannot be read, ErrIllegal when the rules forbid it.
+	check(move string) error
+	// play performs a move that check accepted.
+	play(move string)
+	// result is the end the rules decide, "" while the game goes on.
+	result() (End, chess.Color)
+	// cannotWin says that a side can no longer win, which turns its win on
+	// time into a draw.
+	cannotWin(c chess.Color) bool
+}
+
+// Variant is one kind of game a store holds.
+type Variant struct {
+	// Game is the name guardians allow or switch off (package play).
+	Game  string
+	modes map[Mode]bool
+	// tips and draws say whether tips and draw offers exist.
+	tips, draws bool
+	newRules    func() rules
+}
+
+var (
+	// Chess is chess with all modes, tips and draw offers.
+	Chess = Variant{Game: play.GameChess, tips: true, draws: true, newRules: newChessRules,
+		modes: map[Mode]bool{Correspondence: true, Live5: true, Live10: true, Live20: true}}
+	// Fours is four in a row: correspondence or five minutes a side, no
+	// tips and no draw offers.
+	Fours = Variant{Game: play.GameFours, newRules: newFoursRules,
+		modes: map[Mode]bool{Correspondence: true, Live5: true}}
+)
+
+// Modes lists the modes of the variant in a fixed order.
+func (v Variant) Modes() []Mode {
+	var out []Mode
+	for _, m := range []Mode{Correspondence, Live5, Live10, Live20} {
+		if v.modes[m] {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// Tips reports whether games of the variant can be played with tips.
+func (v Variant) Tips() bool { return v.tips }
+
+type chessRules struct{ g *chess.Game }
+
+func newChessRules() rules { return chessRules{chess.NewGame()} }
+
+func (r chessRules) turn() chess.Color { return r.g.Position().Turn() }
+
+func (r chessRules) check(move string) error {
+	m, err := chess.ParseUCI(move)
+	if err != nil {
+		return ErrInvalid
+	}
+	if r.g.Check(m) != nil {
+		return ErrIllegal
+	}
+	return nil
+}
+
+func (r chessRules) play(move string) {
+	m, _ := chess.ParseUCI(move)
+	_ = r.g.Play(m)
+}
+
+var ruleEnds = map[chess.StatusKind]End{chess.Checkmate: EndCheckmate, chess.Stalemate: EndStalemate,
+	chess.InsufficientMaterial: EndInsufficient, chess.Repetition: EndRepetition, chess.FiftyMoves: EndFiftyMoves}
+
+func (r chessRules) result() (End, chess.Color) {
+	st := r.g.Status()
+	if st.Kind == chess.Ongoing {
+		return "", chess.NoColor
+	}
+	return ruleEnds[st.Kind], st.Winner
+}
+
+func (r chessRules) cannotWin(c chess.Color) bool { return r.g.Position().CannotMate(c) }
+
+// foursRules map White to the side that drops the first disc.
+type foursRules struct {
+	pos   fours.Position
+	drops []int
+}
+
+func newFoursRules() rules { return &foursRules{pos: fours.NewPosition()} }
+
+func foursColor(s fours.Side) chess.Color {
+	switch s {
+	case fours.First:
+		return chess.White
+	case fours.Second:
+		return chess.Black
+	}
+	return chess.NoColor
+}
+
+func (r *foursRules) turn() chess.Color { return foursColor(r.pos.Turn()) }
+
+func (r *foursRules) check(move string) error {
+	col, err := fours.ParseMove(move)
+	if err != nil {
+		return ErrInvalid
+	}
+	if !r.pos.Legal(col) {
+		return ErrIllegal
+	}
+	return nil
+}
+
+func (r *foursRules) play(move string) {
+	col, _ := fours.ParseMove(move)
+	if next, err := r.pos.Play(col); err == nil {
+		r.pos, r.drops = next, append(r.drops, col)
+	}
+}
+
+func (r *foursRules) result() (End, chess.Color) {
+	switch r.pos.Status() {
+	case fours.Won:
+		w, _, _ := r.pos.Winner()
+		return EndFour, foursColor(w)
+	case fours.Drawn:
+		return EndFull, chess.NoColor
+	}
+	return "", chess.NoColor
+}
+
+// cannotWin is false: while a cell is free, either side may still win.
+func (r *foursRules) cannotWin(chess.Color) bool { return false }
 
 // Tip is a tip a player took on one move. Best is set from level 2.
 type Tip struct {
@@ -249,6 +387,8 @@ type Enablement interface {
 // View is one game as seen by one of its two players at one moment.
 type View struct {
 	ID string
+	// Game is the variant's game name (package play).
+	Game string
 	// Scope is the contact id of two children, or the FamilyScope of a
 	// guardian and their child. Family says which.
 	Scope  string
@@ -260,8 +400,15 @@ type View struct {
 	Winner     chess.Color
 	YourColor  chess.Color
 	YouInvited bool
-	Position   chess.Position
-	Moves      []chess.Move
+	// Turn is the side to move; White moves first in every game.
+	Turn chess.Color
+	// Position and Moves are the board and moves of a chess game.
+	Position chess.Position
+	Moves    []chess.Move
+	// Fours and Drops are the board and the columns played in order (from
+	// 0) of a game of four in a row.
+	Fours fours.Position
+	Drops []int
 	// Version increases with every stored action.
 	Version uint64
 	// White and Black are the remaining times of a live game at At.
@@ -284,7 +431,7 @@ type View struct {
 }
 
 // YourTurn reports whether the viewer is to move in a running game.
-func (v View) YourTurn() bool { return v.Phase == Running && v.Position.Turn() == v.YourColor }
+func (v View) YourTurn() bool { return v.Phase == Running && v.Turn == v.YourColor }
 
 // YourTurnToAnswer reports whether the viewer is invited and may answer.
 func (v View) YourTurnToAnswer() bool { return v.Phase == Invited && !v.YouInvited }
@@ -362,7 +509,8 @@ type game struct {
 	end              End
 	winner           chess.Color
 	endedAt          time.Time
-	rules            *chess.Game
+	rules            rules
+	draws            bool
 	moveAt           []time.Time
 	left             [3]time.Duration // remaining time by chess.Color, after the last move
 	offer            chess.Color
@@ -399,9 +547,9 @@ func (g *game) settle(now time.Time) (End, chess.Color, time.Time) {
 		}
 	case Running:
 		if deadline, ok := g.flag(); ok && !now.Before(deadline) {
-			turn := g.rules.Position().Turn()
+			turn := g.rules.turn()
 			winner := turn.Other()
-			if g.rules.Position().CannotMate(winner) {
+			if g.rules.cannotWin(winner) {
 				winner = chess.NoColor
 			}
 			return EndTimeout, winner, deadline
@@ -421,7 +569,7 @@ func (g *game) flag() (time.Time, bool) {
 	if !live || n < 2 {
 		return time.Time{}, false
 	}
-	return g.moveAt[n-1].Add(g.left[g.rules.Position().Turn()]), true
+	return g.moveAt[n-1].Add(g.left[g.rules.turn()]), true
 }
 
 type idempotencyKey struct {
@@ -440,6 +588,7 @@ type keyed struct {
 type Store struct {
 	mu       sync.Mutex
 	path     string
+	variant  Variant
 	contacts Contacts
 	devices  Devices
 	children Children
@@ -473,15 +622,20 @@ func randomCoin() (bool, error) {
 	return b[0]&1 == 1, nil
 }
 
-// Open loads the log. It fails closed on insecure permissions and on any
+// Open loads a log of chess games; see OpenVariant.
+func Open(path string, c Contacts, d Devices, ch Children, en Enablement, now func() time.Time) (*Store, error) {
+	return OpenVariant(Chess, path, c, d, ch, en, now)
+}
+
+// OpenVariant loads the log of one kind of game. It fails closed on insecure permissions and on any
 // complete line that is malformed, inconsistent or an illegal move. A
 // partial final line is the trace of a crash during an unacknowledged
 // append and is removed.
-func Open(path string, c Contacts, d Devices, ch Children, en Enablement, now func() time.Time) (*Store, error) {
-	if path == "" || c == nil || d == nil || ch == nil || en == nil || now == nil {
+func OpenVariant(v Variant, path string, c Contacts, d Devices, ch Children, en Enablement, now func() time.Time) (*Store, error) {
+	if v.newRules == nil || v.Game == "" || path == "" || c == nil || d == nil || ch == nil || en == nil || now == nil {
 		return nil, ErrInvalid
 	}
-	s := &Store{path: path, contacts: c, devices: d, children: ch, enabled: en, now: now,
+	s := &Store{variant: v, path: path, contacts: c, devices: d, children: ch, enabled: en, now: now,
 		games: map[string]*game{}, keys: map[idempotencyKey]keyed{}, coin: randomCoin, syncFile: (*os.File).Sync}
 	stat, err := os.Lstat(path)
 	created := errors.Is(err, os.ErrNotExist)
@@ -555,7 +709,7 @@ func (s *Store) load(line []byte) error {
 		if g != nil || e.Seq != 1 {
 			return fmt.Errorf("%w: invitation", ErrInvalid)
 		}
-		g, err := newGame(e)
+		g, err := s.newGame(e)
 		if err != nil {
 			return err
 		}
@@ -571,7 +725,7 @@ func (s *Store) load(line []byte) error {
 	if err := g.check(e.actor(), a, e.At); err != nil {
 		return fmt.Errorf("%w: stored action: %v", ErrInvalid, err)
 	}
-	if (a.Kind == Hint) != (e.Tip != nil) || a.Kind == Hint && !validTip(g.rules.Position(), e) {
+	if (a.Kind == Hint) != (e.Tip != nil) || a.Kind == Hint && !validTip(g.rules, e) {
 		return fmt.Errorf("%w: stored tip", ErrInvalid)
 	}
 	g.apply(e)
@@ -586,12 +740,12 @@ func colorName(c chess.Color) string {
 	return "black"
 }
 
-func newGame(e entry) (*game, error) {
+func (s *Store) newGame(e entry) (*game, error) {
 	inviter, ok1 := participant(e.TenantID, e.ChildID, e.GuardianID)
 	invitee, ok2 := participant(e.PeerTenantID, e.PeerChildID, e.PeerGuardianID)
 	color := map[string]chess.Color{"white": chess.White, "black": chess.Black}[e.InviterColor]
-	if !ok1 || !ok2 || e.Contact == "" || len(e.Contact) > 128 || inviter == invitee || !e.Mode.valid() ||
-		color == chess.NoColor || e.Move != "" || e.Ply != 0 || e.Level != 0 || e.Tip != nil {
+	if !ok1 || !ok2 || e.Contact == "" || len(e.Contact) > 128 || inviter == invitee || !s.variant.modes[e.Mode] ||
+		e.Tips && !s.variant.tips || color == chess.NoColor || e.Move != "" || e.Ply != 0 || e.Level != 0 || e.Tip != nil {
 		return nil, fmt.Errorf("%w: invitation", ErrInvalid)
 	}
 	// Two children of a contact, or a guardian with their own child.
@@ -608,8 +762,8 @@ func newGame(e entry) (*game, error) {
 		return nil, fmt.Errorf("%w: invitation", ErrInvalid)
 	}
 	g := &game{id: e.Game, scope: e.Contact, family: e.Family, inviter: inviter, invitee: invitee, inviterColor: color,
-		mode: e.Mode, created: e.At, phase: Invited, rules: chess.NewGame(), last: e.At, seq: 1,
-		entries: []entry{e}, tips: e.Tips}
+		mode: e.Mode, created: e.At, phase: Invited, rules: s.variant.newRules(), last: e.At, seq: 1,
+		entries: []entry{e}, tips: e.Tips, draws: s.variant.draws}
 	g.tipAt[chess.White], g.tipAt[chess.Black] = map[int]*Tip{}, map[int]*Tip{}
 	base, _, _ := e.Mode.Clock()
 	g.left[chess.White], g.left[chess.Black] = base, base
@@ -661,15 +815,11 @@ func (g *game) check(actor authz.Participant, a Action, now time.Time) error {
 		if a.Ply != len(g.moveAt) {
 			return ErrStale
 		}
-		if g.rules.Position().Turn() != color {
+		if g.rules.turn() != color {
 			return ErrNotNow
 		}
-		m, err := chess.ParseUCI(a.Move)
-		if err != nil {
-			return ErrInvalid
-		}
-		if g.rules.Check(m) != nil {
-			return ErrIllegal
+		if err := g.rules.check(a.Move); err != nil {
+			return err
 		}
 	case Resign:
 		if g.phase != Running {
@@ -680,6 +830,9 @@ func (g *game) check(actor authz.Participant, a Action, now time.Time) error {
 			return ErrNotNow
 		}
 	case OfferDraw:
+		if !g.draws {
+			return ErrInvalid
+		}
 		if g.phase != Running || g.offer != chess.NoColor {
 			return ErrNotNow
 		}
@@ -697,7 +850,7 @@ func (g *game) check(actor authz.Participant, a Action, now time.Time) error {
 		if a.Ply != len(g.moveAt) {
 			return ErrStale
 		}
-		if g.rules.Position().Turn() != color {
+		if g.rules.turn() != color {
 			return ErrNotNow
 		}
 		taken := g.tipAt[color][a.Ply]
@@ -711,8 +864,14 @@ func (g *game) check(actor authz.Participant, a Action, now time.Time) error {
 	return nil
 }
 
-// computeTip works out the content of a tip for the current position.
-func computeTip(pos chess.Position, level int) *storedTip {
+// computeTip works out the content of a tip for the current position of a
+// chess game; only chess games have tips.
+func computeTip(r rules, level int) *storedTip {
+	cr, ok := r.(chessRules)
+	if !ok {
+		return nil
+	}
+	pos := cr.g.Position()
 	h := chess.Analyze(pos)
 	t := &storedTip{Kind: uint8(h.Kind), Square: int8(h.Square), Piece: uint8(h.Piece)}
 	if level == 2 {
@@ -725,7 +884,12 @@ func computeTip(pos chess.Position, level int) *storedTip {
 
 // validTip checks the shape of a stored tip against the position it was
 // taken in.
-func validTip(pos chess.Position, e entry) bool {
+func validTip(r rules, e entry) bool {
+	cr, ok := r.(chessRules)
+	if !ok {
+		return false
+	}
+	pos := cr.g.Position()
 	t := e.Tip
 	if t == nil || t.Kind == uint8(chess.HintNone) || t.Kind > uint8(chess.HintActivate) || t.Square < 0 || t.Square > 63 || t.Piece > uint8(chess.King) {
 		return false
@@ -736,9 +900,6 @@ func validTip(pos chess.Position, e entry) bool {
 	m, err := chess.ParseUCI(t.Best)
 	return err == nil && pos.Legal(m)
 }
-
-var ruleEnds = map[chess.StatusKind]End{chess.Checkmate: EndCheckmate, chess.Stalemate: EndStalemate,
-	chess.InsufficientMaterial: EndInsufficient, chess.Repetition: EndRepetition, chess.FiftyMoves: EndFiftyMoves}
 
 // apply records an action that check accepted.
 func (g *game) apply(e entry) {
@@ -754,18 +915,17 @@ func (g *game) apply(e entry) {
 	case Withdraw:
 		finish(EndWithdrawn, chess.NoColor)
 	case Move:
-		m, _ := chess.ParseUCI(e.Move)
 		if n := len(g.moveAt); n >= 2 {
 			_, increment, _ := g.mode.Clock()
 			g.left[color] += increment - e.At.Sub(g.moveAt[n-1])
 		}
-		_ = g.rules.Play(m)
+		g.rules.play(e.Move)
 		g.moveAt = append(g.moveAt, e.At)
 		if g.offer == color.Other() {
 			g.offer = chess.NoColor
 		}
-		if st := g.rules.Status(); st.Kind != chess.Ongoing {
-			finish(ruleEnds[st.Kind], st.Winner)
+		if end, winner := g.rules.result(); end != "" {
+			finish(end, winner)
 		}
 	case Resign:
 		finish(EndResigned, color.Other())
@@ -814,8 +974,8 @@ func (s *Store) allowedScope(a actor, scope string) (authz.Participant, bool, bo
 					Self: w, Peer: peer.Participant(),
 					SelfEnabled: mine, PeerEnabled: other, DeviceApproved: device, Contact: grant,
 				},
-				SelfGameEnabled: s.enabled.Enabled(w.TenantID, w.ID, play.GameChess),
-				PeerGameEnabled: s.enabled.Enabled(peer.TenantID, peer.ChildID, play.GameChess),
+				SelfGameEnabled: s.enabled.Enabled(w.TenantID, w.ID, s.variant.Game),
+				PeerGameEnabled: s.enabled.Enabled(peer.TenantID, peer.ChildID, s.variant.Game),
 			})
 			return peer.Participant(), false, allowed
 		}
@@ -860,7 +1020,7 @@ func (s *Store) familyAllowed(a actor, guardian, child authz.Participant) bool {
 		Chat: authz.FamilyChatAccess{Self: a.who, Guardian: guardian, Child: child, Grant: grant,
 			GuardianActive: s.guardians.ActiveGuardian(context.Background(), guardian.ID, guardian.TenantID),
 			ChildEnabled:   enabled, DeviceApproved: approved},
-		ChildGameEnabled: s.enabled.Enabled(child.TenantID, child.ID, play.GameChess),
+		ChildGameEnabled: s.enabled.Enabled(child.TenantID, child.ID, s.variant.Game),
 	})
 }
 
@@ -905,7 +1065,7 @@ type Rater interface {
 }
 
 var ratedEnds = map[End]bool{EndCheckmate: true, EndStalemate: true, EndInsufficient: true, EndRepetition: true,
-	EndFiftyMoves: true, EndResigned: true, EndAgreed: true, EndTimeout: true}
+	EndFiftyMoves: true, EndResigned: true, EndAgreed: true, EndTimeout: true, EndFour: true, EndFull: true}
 
 func ratingPlayer(p authz.Participant) rating.Player {
 	kind := rating.Child
@@ -970,7 +1130,7 @@ func (s *Store) announce(g *game, actor authz.Participant, now time.Time) {
 		waited = g.invitee
 	} else {
 		waited = g.inviter
-		if g.colorOf(g.invitee) == g.rules.Position().Turn() {
+		if g.colorOf(g.invitee) == g.rules.turn() {
 			waited = g.invitee
 		}
 	}
@@ -1019,15 +1179,21 @@ func (s *Store) EnableFamilies(f Families, g Guardians) error {
 
 func (s *Store) view(g *game, self authz.Participant, now time.Time) View {
 	s.rate(g, now)
-	v := View{ID: g.id, Scope: g.scope, Family: g.family, Mode: g.mode, Phase: g.phase, YourColor: g.colorOf(self),
-		YouInvited: self == g.inviter, Position: g.rules.Position(), Moves: g.rules.Moves(), Version: g.seq,
+	v := View{ID: g.id, Game: s.variant.Game, Scope: g.scope, Family: g.family, Mode: g.mode, Phase: g.phase,
+		YourColor: g.colorOf(self), YouInvited: self == g.inviter, Turn: g.rules.turn(), Version: g.seq,
 		At: now, DrawOffer: g.offer, White: g.left[chess.White], Black: g.left[chess.Black]}
+	switch r := g.rules.(type) {
+	case chessRules:
+		v.Position, v.Moves = r.g.Position(), r.g.Moves()
+	case *foursRules:
+		v.Fours, v.Drops = r.pos, append([]int(nil), r.drops...)
+	}
 	end, winner, at := g.settle(now)
 	if end != "" {
 		v.Phase, v.End, v.Winner, v.EndedAt, v.DrawOffer = Finished, end, winner, at, chess.NoColor
 	}
 	if deadline, ok := g.flag(); ok && g.phase == Running {
-		turn := v.Position.Turn()
+		turn := v.Turn
 		stop := now
 		if end != "" && at.Before(now) {
 			stop = at
@@ -1101,7 +1267,7 @@ func (s *Store) invite(p actor, contactID, clientID string, mode Mode, tips bool
 	if !ok {
 		return View{}, ErrForbidden
 	}
-	if !mode.valid() || !clientIDPattern.MatchString(clientID) {
+	if !s.variant.modes[mode] || tips && !s.variant.tips || !clientIDPattern.MatchString(clientID) {
 		return View{}, ErrInvalid
 	}
 	now := s.now().UTC()
@@ -1146,7 +1312,7 @@ func (s *Store) invite(p actor, contactID, clientID string, mode Mode, tips bool
 	} else {
 		e.PeerChildID = peer.ID
 	}
-	g, err := newGame(e)
+	g, err := s.newGame(e)
 	if err != nil {
 		return View{}, err
 	}
@@ -1194,7 +1360,7 @@ func (s *Store) act(p actor, gameID string, a Action) (View, bool, error) {
 	e := entry{Game: gameID, Seq: g.seq + 1, At: at, Type: string(a.Kind), ClientID: a.ClientID, Move: a.Move, Ply: a.Ply, Level: a.Level}
 	e.setActor(p.who)
 	if a.Kind == Hint {
-		e.Tip = computeTip(g.rules.Position(), a.Level)
+		e.Tip = computeTip(g.rules, a.Level)
 	}
 	if err := s.append(e); err != nil {
 		return View{}, false, ErrUnavailable

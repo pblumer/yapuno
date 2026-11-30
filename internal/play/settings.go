@@ -13,10 +13,13 @@ import (
 	"github.com/pblumer/yapuno/internal/familydashboard"
 )
 
-// GameChess is the only game so far.
+// GameChess is chess.
 const GameChess = "chess"
 
-var knownGames = map[string]bool{GameChess: true}
+// GameFours is four in a row ("Vier gewinnt").
+const GameFours = "fours"
+
+var knownGames = map[string]bool{GameChess: true, GameFours: true}
 
 var (
 	ErrForbidden   = errors.New("not allowed to change games for this child")
