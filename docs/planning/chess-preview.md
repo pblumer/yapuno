@@ -81,3 +81,4 @@ Page rendered at 320 and 390 CSS px: no horizontal overflow; tap on a bishop hig
 - Notifications for invitations and turns only where Web Push is switched on ([notifications](web-push.md)); guardians get none.
 - Polling, not realtime; single server process; all games in memory.
 - Games between siblings, with guardians of other families or in groups are not possible. Family games need the guardians' chat to be on.
+- A second game, four in a row, uses the same store and authorization: [four in a row preview](fours-preview.md).
