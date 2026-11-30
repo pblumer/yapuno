@@ -8,11 +8,12 @@ import (
 	"github.com/pblumer/yapuno/internal/appearance"
 	"github.com/pblumer/yapuno/internal/chatpage"
 	"github.com/pblumer/yapuno/internal/chesspage"
+	"github.com/pblumer/yapuno/internal/fourspage"
 	"github.com/pblumer/yapuno/internal/games"
 	"github.com/pblumer/yapuno/internal/review"
 )
 
-// FamilyGames stores chess games of guardians with their own children. It
+// FamilyGames stores games of one kind (chess, four in a row) of guardians with their own children. It
 // must authorize every call from current grant, identity, lock and
 // game-enablement state.
 type FamilyGames interface {
@@ -29,15 +30,44 @@ func NewPlayPages(auth Authenticator, store FamilyGames, families FamilyStore, l
 	if auth == nil || store == nil || families == nil {
 		return nil, errors.New("authenticator, game store and family store are required")
 	}
-	h := &playHandler{auth: auth, games: store, families: families, looks: looks}
+	h := &playHandler{auth: auth, games: store, families: families, looks: looks, path: "/family/play/", explain: chesspage.Explain,
+		page: func(w http.ResponseWriter, status int, b familyBoard, v *games.View) error {
+			in := chesspage.Input{Peer: b.peer, Skin: b.skin, Home: "/family", HomeLabel: "Zurück zur Familie", Path: b.path,
+				Assets: "/family", CSRF: b.csrf, ClientID: b.client, Alert: b.alert, Moved: b.moved, View: v}
+			if v != nil && v.Phase == games.Finished && len(v.Moves) > 0 {
+				in.Reviewed, in.Review = true, review.Cached(v.Moves, v.YourColor)
+			}
+			return chesspage.Render(w, status, chesspage.Build(in))
+		}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /family/chess.js", chatAsset(chesspage.JS))
 	mux.HandleFunc("GET /family/chess-utils.js", chatAsset(chesspage.UtilsJS))
-	mux.HandleFunc("GET /family/play/{child}", h.view)
-	mux.HandleFunc("GET /family/play/{child}/state", h.state)
-	mux.HandleFunc("POST /family/play/{child}/invite", h.invite)
-	mux.HandleFunc("POST /family/play/{child}/act", h.act)
+	h.mount(mux)
 	return mux, nil
+}
+
+// NewFoursPages serves four in a row of a guardian with one of their own
+// children, on the same terms as NewPlayPages.
+func NewFoursPages(auth Authenticator, store FamilyGames, families FamilyStore, looks AppearanceStore) (http.Handler, error) {
+	if auth == nil || store == nil || families == nil {
+		return nil, errors.New("authenticator, game store and family store are required")
+	}
+	h := &playHandler{auth: auth, games: store, families: families, looks: looks, path: "/family/fours/", explain: fourspage.Explain,
+		page: func(w http.ResponseWriter, status int, b familyBoard, v *games.View) error {
+			return fourspage.Render(w, status, fourspage.Build(fourspage.Input{Peer: b.peer, Skin: b.skin, Home: "/family",
+				HomeLabel: "Zurück zur Familie", Path: b.path, Assets: "/family", CSRF: b.csrf, ClientID: b.client, Alert: b.alert, View: v}))
+		}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /family/fours.js", chatAsset(fourspage.JS))
+	h.mount(mux)
+	return mux, nil
+}
+
+func (h *playHandler) mount(mux *http.ServeMux) {
+	mux.HandleFunc("GET "+h.path+"{child}", h.view)
+	mux.HandleFunc("GET "+h.path+"{child}/state", h.state)
+	mux.HandleFunc("POST "+h.path+"{child}/invite", h.invite)
+	mux.HandleFunc("POST "+h.path+"{child}/act", h.act)
 }
 
 type playHandler struct {
@@ -45,6 +75,15 @@ type playHandler struct {
 	games    FamilyGames
 	families FamilyStore
 	looks    AppearanceStore
+	// path is "/family/play/" or "/family/fours/".
+	path    string
+	page    func(w http.ResponseWriter, status int, b familyBoard, v *games.View) error
+	explain func(error, games.ActionKind) (int, string)
+}
+
+// familyBoard is what every game page shows besides the game.
+type familyBoard struct {
+	peer, skin, path, csrf, client, alert, moved string
 }
 
 func principalOf(p Session) games.GuardianPrincipal {
@@ -84,16 +123,13 @@ func (h *playHandler) render(w http.ResponseWriter, r *http.Request, p Session, 
 	if h.looks != nil {
 		skinID = h.looks.Get(appearance.Subject{Kind: appearance.KindGuardian, TenantID: p.TenantID, ID: p.GuardianID}).Skin
 	}
-	in := chesspage.Input{Peer: name, Skin: skinID, Home: "/family", HomeLabel: "Zurück zur Familie",
-		Path: "/family/play/" + url.PathEscape(child), Assets: "/family", CSRF: p.CSRFToken, ClientID: clientID, Alert: alert, Moved: moved}
+	var view *games.View
 	if found {
-		in.View = &v
-		if v.Phase == games.Finished && len(v.Moves) > 0 {
-			in.Reviewed, in.Review = true, review.Cached(v.Moves, v.YourColor)
-		}
+		view = &v
 	}
 	scriptHeaders(w)
-	if err := chesspage.Render(w, status, chesspage.Build(in)); err != nil {
+	b := familyBoard{peer: name, skin: skinID, path: h.path + url.PathEscape(child), csrf: p.CSRFToken, client: clientID, alert: alert, moved: moved}
+	if err := h.page(w, status, b, view); err != nil {
 		http.Error(w, "Unable to display game", http.StatusInternalServerError)
 	}
 }
@@ -194,11 +230,11 @@ func (h *playHandler) act(w http.ResponseWriter, r *http.Request) {
 func (h *playHandler) done(w http.ResponseWriter, r *http.Request, p Session, child string, err error, kind games.ActionKind, move string) {
 	switch {
 	case err == nil:
-		http.Redirect(w, r, "/family/play/"+url.PathEscape(child), http.StatusSeeOther)
+		http.Redirect(w, r, h.path+url.PathEscape(child), http.StatusSeeOther)
 	case errors.Is(err, games.ErrForbidden):
 		http.Error(w, "Not authorized", http.StatusForbidden)
 	default:
-		status, alert := chesspage.Explain(err, kind)
+		status, alert := h.explain(err, kind)
 		h.render(w, r, p, child, status, alert, move)
 	}
 }

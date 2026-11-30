@@ -82,6 +82,8 @@ type Options struct {
 	// FamilyGames links each own child to chess with that child
 	// (NewPlayPages) while the store allows it; nil means none.
 	FamilyGames FamilyGames
+	// FamilyFours does the same for four in a row (NewFoursPages).
+	FamilyFours FamilyGames
 }
 
 // NewWithOptions builds the fail-closed family overview handler.
@@ -89,7 +91,7 @@ func NewWithOptions(auth Authenticator, store FamilyStore, opt Options) (http.Ha
 	if auth == nil || store == nil {
 		return nil, errors.New("authenticator and store are required")
 	}
-	h := &handler{auth: auth, store: store, looks: opt.Looks, devicesEnabled: opt.DevicePages, contactsEnabled: opt.ContactPages, securityEnabled: opt.SecurityPages, reports: opt.Reports, children: opt.Children, inviteEnabled: opt.InvitePages, chat: opt.Chat, inactive: opt.Inactive, version: opt.Version, deleteEnabled: opt.DeletePages, guardianNames: opt.Names, gamesEnabled: opt.GamePages, familyGames: opt.FamilyGames}
+	h := &handler{auth: auth, store: store, looks: opt.Looks, devicesEnabled: opt.DevicePages, contactsEnabled: opt.ContactPages, securityEnabled: opt.SecurityPages, reports: opt.Reports, children: opt.Children, inviteEnabled: opt.InvitePages, chat: opt.Chat, inactive: opt.Inactive, version: opt.Version, deleteEnabled: opt.DeletePages, guardianNames: opt.Names, gamesEnabled: opt.GamePages, familyGames: opt.FamilyGames, familyFours: opt.FamilyFours}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /family", h.view)
 	mux.HandleFunc("POST /family/rename", h.rename)
@@ -118,6 +120,7 @@ type handler struct {
 	guardianNames   GuardianNames
 	gamesEnabled    bool
 	familyGames     FamilyGames
+	familyFours     FamilyGames
 }
 
 func (h *handler) session(w http.ResponseWriter, r *http.Request) (Session, bool) {

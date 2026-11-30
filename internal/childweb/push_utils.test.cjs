@@ -54,9 +54,9 @@ test("every state has a German message and sensible buttons", () => {
 test("a notice says only what is waiting, in fixed sentences", () => {
   assert.equal(noticeText({message: true}), "Du hast eine neue Nachricht.");
   assert.equal(noticeText({turn: true}), "Du bist am Zug.");
-  assert.equal(noticeText({invite: true}), "Du wurdest zu einer Schachpartie eingeladen.");
+  assert.equal(noticeText({invite: true}), "Du wurdest zu einem Spiel eingeladen.");
   assert.equal(noticeText({message: true, turn: true, invite: true}),
-    "Du hast eine neue Nachricht. Du bist am Zug. Du wurdest zu einer Schachpartie eingeladen.");
+    "Du hast eine neue Nachricht. Du bist am Zug. Du wurdest zu einem Spiel eingeladen.");
   // Nothing known, or anything odd: the neutral sentence, never server text.
   for (const odd of [{}, null, undefined, "turn", {turn: "yes"}, {turn: 1}, {other: true}, {text: "Hallo"}]) {
     assert.equal(noticeText(odd), NEUTRAL);

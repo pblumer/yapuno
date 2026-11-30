@@ -179,3 +179,77 @@ func TestOtherGuardiansCannotPlayAChild(t *testing.T) {
 		t.Fatalf("anonymous state: %d", w.Code)
 	}
 }
+
+func TestGuardianPlaysFoursWithOwnChild(t *testing.T) {
+	pw := newPlayPagesWorld(t)
+	fours, err := games.OpenVariant(games.Fours, filepath.Join(t.TempDir(), "fours.log"), pw.store, nil, pw.families, pw.settings, time.Now)
+	if err == nil {
+		t.Fatal("a store without devices must not open")
+	}
+	pairing, err := devicepairing.Open(filepath.Join(t.TempDir(), "pairing.json"), pw.families, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fours, err = games.OpenVariant(games.Fours, filepath.Join(t.TempDir(), "fours.log"), pw.store, pairing, pw.families, pw.settings, time.Now); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { fours.Close() })
+	if err := fours.EnableFamilies(pw.families, allActive{}); err != nil {
+		t.Fatal(err)
+	}
+	overview := func() string {
+		h, err := NewWithOptions(testAuth{session: sessionA}, pw.families, Options{FamilyGames: pw.games, FamilyFours: fours})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/family", nil))
+		return w.Body.String()
+	}
+	// Chess off for Dana does not take away four in a row.
+	if err := pw.settings.SetEnabled("guardian-a", "tenant-a", "child-d", play.GameChess, false); err != nil {
+		t.Fatal(err)
+	}
+	if o := overview(); !strings.Contains(o, `href="/family/fours/child-d"`) || !strings.Contains(o, "Vier gewinnt mit Dana") || strings.Contains(o, "/family/play/child-d") {
+		t.Fatalf("overview: %s", o)
+	}
+	h, err := NewFoursPages(testAuth{session: sessionA}, fours, pw.families, pw.looks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/family/fours/child-a", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Vier gewinnt mit Alex") || !strings.Contains(w.Body.String(), `src="/family/fours.js"`) {
+		t.Fatalf("page: %d", w.Code)
+	}
+	f := playForm(h, "/family/fours/child-a")
+	f.Set("csrf_token", sessionA.CSRFToken)
+	f.Set("mode", "correspondence")
+	if w := playPost(h, "/family/fours/child-a/invite", f); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/family/fours/child-a" {
+		t.Fatalf("invite: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	v, ok, err := fours.GuardianLatest(games.GuardianPrincipal{TenantID: "tenant-a", GuardianID: "guardian-a"}, "child-a")
+	if err != nil || !ok || !v.Family || v.Game != play.GameFours || v.Phase != games.Invited {
+		t.Fatalf("stored invitation: %+v %v %v", v, ok, err)
+	}
+	if _, ok, _ := pw.games.GuardianLatest(games.GuardianPrincipal{TenantID: "tenant-a", GuardianID: "guardian-a"}, "child-a"); ok {
+		t.Fatal("the chess store must not hold the invitation")
+	}
+	// Switched off, the page and every action are refused.
+	if err := pw.settings.SetEnabled("guardian-a", "tenant-a", "child-a", play.GameFours, false); err != nil {
+		t.Fatal(err)
+	}
+	f = playForm(h, "/family/fours/child-a")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/family/fours/child-a", nil))
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("page after switch-off: %d", w.Code)
+	}
+	if strings.Contains(overview(), "/family/fours/child-a") {
+		t.Fatal("overview link after switch-off")
+	}
+	act := url.Values{"csrf_token": {sessionA.CSRFToken}, "client_id": {"client-id-0000000009"}, "game": {v.ID}, "kind": {"withdraw"}}
+	if w := playPost(h, "/family/fours/child-a/act", act); w.Code != http.StatusForbidden {
+		t.Fatalf("act after switch-off: %d", w.Code)
+	}
+}

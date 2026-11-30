@@ -193,6 +193,7 @@ func replay(rec record) (*game, error) {
 	return g, nil
 }
 
+// writeFile replaces a file atomically and durably with mode 0600.
 func writeFile(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".yapuno-practice-*")
@@ -284,29 +285,36 @@ func Open(path string, d Devices, ch Children, en Enablement, now func() time.Ti
 }
 
 func (s *Store) authorized(p Principal) bool {
+	return authorized(s.devices, s.kids, s.enabled, play.GameChess, p)
+}
+
+// authorized allows a child on an approved device, with an existing
+// profile, whose guardians allow the game.
+func authorized(d Devices, ch Children, en Enablement, game string, p Principal) bool {
 	if p.DeviceID == "" || p.Party.TenantID == "" || p.Party.ChildID == "" {
 		return false
 	}
-	_, device := s.devices.ActiveDevice(p.Party.TenantID, p.Party.ChildID, p.DeviceID)
-	_, exists := s.kids.ChildName(p.Party.TenantID, p.Party.ChildID)
-	return device && exists && s.enabled.Enabled(p.Party.TenantID, p.Party.ChildID, play.GameChess)
+	_, device := d.ActiveDevice(p.Party.TenantID, p.Party.ChildID, p.DeviceID)
+	_, exists := ch.ChildName(p.Party.TenantID, p.Party.ChildID)
+	return device && exists && en.Enabled(p.Party.TenantID, p.Party.ChildID, game)
 }
 
 // spend records one action of the child and reports whether it is within
 // the limit.
-func (s *Store) spend(p contacts.Party) bool {
-	now := s.now()
-	kept := s.recent[p][:0]
-	for _, t := range s.recent[p] {
+func (s *Store) spend(p contacts.Party) bool { return spend(s.recent, p, s.now()) }
+
+func spend(recent map[contacts.Party][]time.Time, p contacts.Party, now time.Time) bool {
+	kept := recent[p][:0]
+	for _, t := range recent[p] {
 		if t.After(now.Add(-time.Minute)) {
 			kept = append(kept, t)
 		}
 	}
 	if len(kept) >= MaxActionsPerMinute {
-		s.recent[p] = kept
+		recent[p] = kept
 		return false
 	}
-	s.recent[p] = append(kept, now)
+	recent[p] = append(kept, now)
 	return true
 }
 
@@ -345,6 +353,7 @@ func (s *Store) view(g *game) View {
 	pos := g.rules.Position()
 	v := View{Level: g.rec.Level, Assisted: g.rec.Assisted}
 	v.Mode, v.Phase, v.YourColor, v.Position, v.Moves = games.Correspondence, games.Running, g.color(), pos, g.rules.Moves()
+	v.Game, v.Turn = play.GameChess, pos.Turn()
 	v.Version, v.At, v.Tips, v.TipsLeft = uint64(len(g.rec.Moves)), s.now(), true, -1
 	st := g.rules.Status()
 	switch {

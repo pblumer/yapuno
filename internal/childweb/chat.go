@@ -329,14 +329,13 @@ func (h *handler) historyJSON(w http.ResponseWriter, r *http.Request) {
 	chatpage.WriteJSON(w, http.StatusOK, map[string][]chatpage.WireMessage{"messages": out})
 }
 
-// offerPlay links the chat to chess with the same person while the two may
-// play right now; the chess page and every action authorize again.
+// offerPlay links the chat to the games with the same person while the two
+// may play them right now; the game pages and every action authorize again.
 func (h *handler) offerPlay(view *chatpage.Page, s childsession.Session, scope string) {
-	if h.opt.Games == nil {
-		return
+	if _, ok := h.playNote(h.chess, s, scope); ok {
+		view.PlayHref, view.PlayLabel = h.chess.path+scope, "Schach mit "+view.Peer
 	}
-	if _, _, err := h.opt.Games.Latest(gamePrincipal(s), scope); err != nil {
-		return
+	if _, ok := h.playNote(h.fours, s, scope); ok {
+		view.FoursHref, view.FoursLabel = h.fours.path+scope, "Vier gewinnt mit "+view.Peer
 	}
-	view.PlayHref, view.PlayLabel = "/child/play/"+scope, "Schach mit "+view.Peer
 }

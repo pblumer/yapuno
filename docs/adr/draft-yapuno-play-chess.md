@@ -117,7 +117,7 @@ Chosen options (if approved): **own rules engine, polling, clock from server tim
 - **Playtime quota.** The quota policy of issue #19 is not enforced in this slice. A time-based quota does not fit correspondence games that last days; options are a daily number of moves or games, or a quota for live games only. This needs a product decision and its own ADR.
 - Games between siblings, with guardians of other families, or in groups.
 - A realtime transport. Notifications for invitations and turns are sent as content-free Web Push where that is switched on ([Web Push ADR draft](draft-web-push.md)).
-- Other games.
+- Other games. Four in a row reuses this store and authorization ([ADR draft](draft-yapuno-play-fours.md)).
 
 ### Consequences
 - Positive: chess uses the existing trust model unchanged and adds only a narrower predicate; no new dependency; the rules engine is exhaustively testable; correspondence and live play share one code path and one store.

@@ -28,5 +28,6 @@ Yapuno follows an Atlas-inspired ADR process. An ADR states **why** a choice is 
 - [Guardians delete a child profile or their whole family themselves](draft-self-service-deletion.md)
 - [Guardians choose a name for their children and a name for other parents](draft-guardian-names.md)
 - [Chess between approved contacts, played live or by correspondence](draft-yapuno-play-chess.md)
+- [Four in a row as a second game, on the chess trust model](draft-yapuno-play-fours.md)
 - [Content-free Web Push notifications for children's devices](draft-web-push.md)
 - [Guardians sign in with e-mail address and password](draft-guardian-password-sign-in.md)

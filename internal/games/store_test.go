@@ -522,7 +522,7 @@ func TestTimeoutIsADrawWhenTheOpponentCannotMate(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Date(2026, 11, 28, 15, 0, 0, 0, time.UTC)
-	g := &game{phase: Running, mode: Live5, rules: rules, moveAt: []time.Time{start, start}, last: start}
+	g := &game{phase: Running, mode: Live5, rules: chessRules{rules}, moveAt: []time.Time{start, start}, last: start}
 	g.left[chess.White], g.left[chess.Black] = time.Minute, time.Minute
 	// Black is to move with two half-moves on record, so black's clock runs.
 	if end, winner, _ := g.settle(start.Add(59 * time.Second)); end != "" {
