@@ -255,6 +255,36 @@
   }
   field.addEventListener("input", () => { store("set", draftKey, field.value); fit(); });
   if (jump) jump.addEventListener("click", () => toEnd(true));
+
+  // An on-screen keyboard may cover the page instead of resizing it, as on
+  // iOS. The compose bar sticks to the page's bottom edge, which is then
+  // under the keyboard. So the visible area is measured, and the bar and the
+  // newest messages are kept above what is hidden.
+  const view = window.visualViewport;
+  let inset = 0;
+  let measuring = false;
+  function keepAboveKeyboard(again) {
+    const next = chat.keyboardInset(inset, form.getBoundingClientRect().bottom, view.offsetTop + view.height, view.scale);
+    if (next === inset) return;
+    // Someone reading older messages is not pulled away from them.
+    const follow = atEnd();
+    inset = next;
+    root.style.setProperty("--yp-keyboard", inset + "px");
+    if (follow) toEnd(false);
+    // The bar is measured once more where it now is, in case it was not at
+    // its edge the first time.
+    if (again > 0) requestAnimationFrame(() => keepAboveKeyboard(again - 1));
+  }
+  function measure() {
+    if (measuring) return;
+    measuring = true;
+    requestAnimationFrame(() => { measuring = false; keepAboveKeyboard(2); });
+  }
+  if (view) {
+    view.addEventListener("resize", measure);
+    view.addEventListener("scroll", measure);
+    window.addEventListener("resize", measure);
+  }
   let queued = false;
   window.addEventListener("scroll", () => {
     if (queued) return;

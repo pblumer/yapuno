@@ -99,3 +99,32 @@ test("the view follows new messages only when the reader is near the end", () =>
   assert.equal(nearEnd(500, 0, 700), true, "a short chat is always at its end");
   assert.equal(nearEnd(NaN, 0, 700), true);
 });
+
+test("the compose bar ends where the visible area ends when a keyboard covers the page", () => {
+  const {keyboardInset} = require("./chat-utils.js");
+  // No keyboard: the bar already ends at the visible area's bottom edge.
+  assert.equal(keyboardInset(0, 800, 800, 1), 0);
+  // A keyboard hides the lower 336 px: the bar must stay that far above its edge.
+  assert.equal(keyboardInset(0, 800, 464, 1), 336);
+  // Measured again with the inset applied, the answer stays the same.
+  assert.equal(keyboardInset(336, 464, 464, 1), 336);
+  // The browser moved the view itself and revealed all but 12 px of the bar.
+  assert.equal(keyboardInset(0, 800, 788, 1), 12);
+  // The keyboard closes: the bar returns to its edge.
+  assert.equal(keyboardInset(336, 464, 800, 1), 0);
+  // A bar that ends above the visible area's edge is never pushed down past its own place.
+  assert.equal(keyboardInset(0, 500, 800, 1), 0);
+  // Differences from rounding on fractional screens do not move it.
+  assert.equal(keyboardInset(0, 800.3, 800, 1), 0);
+  assert.equal(keyboardInset(0, 801.6, 800, 1), 0);
+  // A reader who zoomed in moves the view themselves; the bars stay in the page.
+  assert.equal(keyboardInset(0, 800, 300, 2.5), 0);
+  assert.equal(keyboardInset(336, 464, 300, 1.4), 0);
+  // Anything that is not a number leaves the bar where the page put it.
+  for (const bad of [NaN, undefined, null, "12", Infinity]) {
+    assert.equal(keyboardInset(bad, 800, 464, 1), 0);
+    assert.equal(keyboardInset(0, bad, 464, 1), 0);
+    assert.equal(keyboardInset(0, 800, bad, 1), 0);
+    assert.equal(keyboardInset(0, 800, 464, bad), 0);
+  }
+});

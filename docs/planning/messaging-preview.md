@@ -43,7 +43,9 @@ One scripted run through the real server over TLS: both devices paired and signe
 
 Chat layout revision (pinned header, day separators, icon buttons): headless Chromium at 320, 375 and 430 px with the classic, night, vivid and playful skins; no horizontal overflow, header reachable at every scroll position, new messages followed only near the end, jump button with unread count, no script errors. The translucent header falls back to an opaque surface without `backdrop-filter`/`color-mix` support or with reduced transparency requested.
 
-**Not verified:** physical iPhone/Android, pinned header with the on-screen keyboard open on iOS Safari, on-screen keyboard and safe-area behavior, background and resume, screen readers, large text, landscape, low-data mode, school Wi-Fi.
+On-screen keyboard: reported from an iPhone, the keyboard sometimes covered the compose field. A keyboard that covers the page instead of resizing it (iOS Safari) leaves the page's bottom edge, to which the compose bar sticks, underneath it. The script now measures the visible area (`visualViewport`) and keeps the bar and the newest messages above what is hidden; without the script, or without that API, the page is as before. Evidence is a simulation only: headless Chromium at 393 × 700 px with a substituted `visualViewport`, a long and a short conversation, 17 checks passed (keyboard covering 336 px, the view moved by the browser, a growing field, pinch zoom, keyboard closed, a reader of older messages not pulled to the end, no script errors). **It has not been confirmed on an iPhone**, and the simulation cannot show how iOS itself moves the view when the field is focused.
+
+**Not verified:** physical iPhone/Android, pinned header with the on-screen keyboard open on iOS Safari, real on-screen keyboards on iOS and Android, safe-area behavior, background and resume, screen readers, large text, landscape, low-data mode, school Wi-Fi.
 
 ## Limitations
 
