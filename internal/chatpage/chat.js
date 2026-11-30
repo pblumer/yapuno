@@ -2,7 +2,8 @@
 
 // Yapuno chat page enhancement. The page works without this script (form
 // post and reload). With it: visible sending states, safe retries with the
-// same client id, catch-up polling and a draft that survives a reload.
+// same client id, catch-up polling, a draft that survives a reload, day
+// separators in the reader's calendar and a jump back to the newest message.
 // Message text is only ever placed with textContent.
 (() => {
   const chat = globalThis.YapunoChat;
@@ -11,7 +12,10 @@
   const form = document.getElementById("yp-compose");
   const field = document.getElementById("yp-body");
   const banner = document.getElementById("yp-banner");
-  if (!chat || !root || !list || !form || !field || !banner) return;
+  const jump = document.getElementById("yp-jump");
+  const unreadBadge = document.getElementById("yp-unread");
+  const send = form && form.querySelector(".yp-send");
+  if (!chat || !root || !list || !form || !field || !banner || !send) return;
 
   const conversation = root.dataset.conversation;
   const csrf = root.dataset.csrf;
@@ -26,6 +30,8 @@
   let failures = 0;
   let ended = false;
   let timer = null;
+  let lastDay = "";
+  let unread = 0;
 
   function store(action, key, value) {
     // Storage can be blocked; the chat still works without it.
@@ -40,11 +46,80 @@
     banner.textContent = message;
     banner.hidden = message === "";
   }
-  function toEnd() { list.scrollTop = list.scrollHeight; window.scrollTo(0, document.body.scrollHeight); }
+  const calm = () => globalThis.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function atEnd() {
+    const page = document.scrollingElement || document.documentElement;
+    return chat.nearEnd(page.scrollHeight, page.scrollTop, window.innerHeight);
+  }
+  function showJump() {
+    if (!jump) return;
+    const away = !atEnd();
+    if (!away) unread = 0;
+    jump.hidden = !away;
+    jump.setAttribute("aria-label", unread ? "Zu den neusten Nachrichten, " + unread + " neu" : "Zu den neusten Nachrichten");
+    if (unreadBadge) {
+      unreadBadge.textContent = unread > 99 ? "99+" : String(unread);
+      unreadBadge.hidden = unread === 0;
+    }
+  }
+  function toEnd(smooth) {
+    window.scrollTo({top: document.body.scrollHeight, behavior: smooth && !calm() ? "smooth" : "auto"});
+    unread = 0;
+    showJump();
+  }
 
-  function bubble(mine, body) {
+  // Day separators follow the reader's own calendar, not the server's.
+  function separator(key) {
+    const item = document.createElement("li");
+    item.className = "yp-day";
+    item.dataset.day = key;
+    const label = document.createElement("span");
+    label.textContent = chat.dayLabel(key, new Date());
+    item.append(label);
+    return item;
+  }
+  function relabelDays() {
+    for (const item of list.querySelectorAll("li.yp-day")) {
+      const label = item.querySelector("span");
+      if (label) label.textContent = chat.dayLabel(item.dataset.day, new Date());
+    }
+  }
+  function rebuildDays() {
+    for (const old of list.querySelectorAll("li.yp-day")) old.remove();
+    lastDay = "";
+    for (const item of list.querySelectorAll("li.yp-msg")) {
+      const time = item.querySelector("time");
+      const key = chat.dayKey(time ? time.getAttribute("datetime") : "") || lastDay;
+      if (key && key !== lastDay) list.insertBefore(separator(key), item);
+      lastDay = key;
+    }
+  }
+  // Own sent messages show a tick for the eye and words for screen readers.
+  function showTime(meta, mine, at) {
+    meta.textContent = "";
+    const time = document.createElement("time");
+    time.dateTime = at;
+    time.textContent = chat.clock(at);
+    meta.append(time);
+    if (!mine) return;
+    const tick = document.createElement("span");
+    tick.className = "yp-tick";
+    tick.setAttribute("aria-hidden", "true");
+    tick.textContent = "✓";
+    const words = document.createElement("span");
+    words.className = "yp-sr";
+    words.textContent = "Gesendet";
+    meta.append(tick, words);
+  }
+
+  function bubble(mine, body, at) {
     const empty = list.querySelector(".yp-empty");
     if (empty) empty.remove();
+    const key = chat.dayKey(at || new Date().toISOString());
+    if (key && key !== lastDay) {
+      list.append(separator(key));
+      lastDay = key;
+    }
     const item = document.createElement("li");
     item.className = "yp-msg " + (mine ? "yp-mine" : "yp-theirs");
     const text = document.createElement("p");
@@ -58,13 +133,18 @@
   }
   function showIncoming(messages) {
     const {fresh, cursor: next} = chat.unseen(known, messages);
+    // Someone reading older messages is not pulled away from them.
+    const follow = atEnd();
     for (const m of fresh) {
-      const {item, meta} = bubble(m.mine, m.body);
+      const {item, meta} = bubble(m.mine, m.body, m.at);
       item.dataset.seq = String(m.seq);
-      meta.textContent = m.mine ? chat.statusText("sent", chat.clock(m.at)) : chat.clock(m.at);
+      showTime(meta, m.mine, m.at);
+      if (!m.mine) unread++;
     }
     if (next > cursor) cursor = next;
-    if (fresh.length) toEnd();
+    if (!fresh.length) return;
+    if (follow) toEnd(true);
+    else showJump();
   }
 
   // Unsent messages are remembered until the server confirms them, so a
@@ -79,7 +159,7 @@
     ended = true;
     if (timer) clearTimeout(timer);
     field.disabled = true;
-    form.querySelector("button").disabled = true;
+    send.disabled = true;
     say("Ihr seid nicht mehr verbunden. Nachrichten sind hier nicht mehr möglich.");
   }
 
@@ -118,7 +198,7 @@
         return;
       }
       view.item.dataset.seq = String(data.seq);
-      view.meta.textContent = chat.statusText("sent", chat.clock(data.at));
+      showTime(view.meta, true, data.at);
       return;
     }
     if (result === "reauth") {
@@ -158,13 +238,29 @@
     const id = chat.clientId(crypto.getRandomValues(new Uint8Array(16)));
     remember(id, body);
     field.value = "";
+    fit();
     store("del", draftKey);
     const view = bubble(true, body);
-    toEnd();
+    toEnd(false);
     deliver(id, body, view);
     field.focus();
   });
-  field.addEventListener("input", () => store("set", draftKey, field.value));
+  // The field grows with its text like a messenger's; CSS does it where the
+  // browser supports field-sizing, this fallback elsewhere.
+  const grows = globalThis.CSS && CSS.supports && CSS.supports("field-sizing", "content");
+  function fit() {
+    if (grows) return;
+    field.style.height = "auto";
+    field.style.height = field.scrollHeight + 2 + "px";
+  }
+  field.addEventListener("input", () => { store("set", draftKey, field.value); fit(); });
+  if (jump) jump.addEventListener("click", () => toEnd(true));
+  let queued = false;
+  window.addEventListener("scroll", () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; showJump(); });
+  }, {passive: true});
 
   async function poll() {
     if (ended) return;
@@ -200,14 +296,18 @@
     const local = time ? chat.clock(time.getAttribute("datetime")) : "";
     if (time && local) time.textContent = local;
   }
+  rebuildDays();
   if (!field.value) field.value = store("get", draftKey) || "";
+  fit();
   for (const p of pending()) {
     const view = bubble(true, p.body);
     deliver(p.id, p.body, view);
   }
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && !ended) { if (timer) clearTimeout(timer); poll(); }
+    if (document.visibilityState !== "visible") return;
+    relabelDays();
+    if (!ended) { if (timer) clearTimeout(timer); poll(); }
   });
-  toEnd();
+  toEnd(false);
   timer = setTimeout(poll, chat.pollDelay(0));
 })();

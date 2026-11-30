@@ -75,3 +75,27 @@ test("clock and poll delay are defensive", () => {
   assert.equal(pollDelay(-3), 3000);
   assert.equal(pollDelay("x"), 3000);
 });
+
+test("day keys and labels follow the reader's local calendar", () => {
+  const {dayKey, dayLabel} = require("./chat-utils.js");
+  const now = new Date(2026, 10, 30, 15, 55); // Monday 30 November 2026, local
+  assert.equal(dayKey(new Date(2026, 10, 30, 0, 1).toISOString()), "2026-11-30");
+  assert.equal(dayKey(""), "");
+  assert.equal(dayKey("not a date"), "");
+  assert.equal(dayLabel("2026-11-30", now), "Heute");
+  assert.equal(dayLabel("2026-11-29", now), "Gestern");
+  assert.equal(dayLabel("2026-11-28", now), "Samstag");
+  assert.equal(dayLabel("2026-11-24", now), "Dienstag");
+  assert.equal(dayLabel("2026-11-23", now), "23.11.2026");
+  assert.equal(dayLabel("2026-12-01", now), "01.12.2026", "a future day is never called today");
+  assert.equal(dayLabel("garbage", now), "");
+});
+
+test("the view follows new messages only when the reader is near the end", () => {
+  const {nearEnd} = require("./chat-utils.js");
+  assert.equal(nearEnd(2000, 1300, 700), true);
+  assert.equal(nearEnd(2000, 1200, 700), true);
+  assert.equal(nearEnd(2000, 600, 700), false);
+  assert.equal(nearEnd(500, 0, 700), true, "a short chat is always at its end");
+  assert.equal(nearEnd(NaN, 0, 700), true);
+});

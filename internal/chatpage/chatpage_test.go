@@ -39,7 +39,7 @@ func TestThePageTellsTheScriptWhereItLives(t *testing.T) {
 		t.Error("safety link without a target")
 	}
 	_, with := render(t, Page{Peer: "Bea", SafetyHref: "/child/chat/x/safety", SafetyLabel: "Melden oder blockieren", SafetyText: "Melden"})
-	if !strings.Contains(with, `<a class="yp-help" href="/child/chat/x/safety" aria-label="Melden oder blockieren">Melden</a>`) {
+	if !regexp.MustCompile(`<a class="yp-help" href="/child/chat/x/safety" aria-label="Melden oder blockieren"><svg[^>]*aria-hidden="true".*?</svg><span class="yp-label">Melden</span></a>`).MatchString(with) {
 		t.Error("safety link missing")
 	}
 	style := body[strings.Index(body, "<style>")+7 : strings.Index(body, "</style>")]
@@ -90,7 +90,8 @@ func TestWideScreensKeepTheConversationInAReadableColumn(t *testing.T) {
 	if !strings.Contains(style, "--yp-chat-side:calc(50% - 20rem)") {
 		t.Fatal("no column width")
 	}
-	inColumn := regexp.MustCompile(`padding-inline:max\(\.\d+rem,var\(--yp-chat-side\)\)`)
+	// Bars may also keep clear of a landscape notch (safe-area inset).
+	inColumn := regexp.MustCompile(`padding[^;]*max\(\.\d+rem,(env\(safe-area-inset-(left|right)\),)?var\(--yp-chat-side\)\)`)
 	for _, selector := range []string{".yp-head", ".yp-banner", ".yp-list", ".yp-compose"} {
 		rule := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(selector) + `\{[^}]*\}`).FindString(style)
 		if !inColumn.MatchString(rule) {
@@ -156,5 +157,62 @@ func TestChessLinkOnlyWhenGiven(t *testing.T) {
 		if got != (href != "") || (href == "" && strings.Contains(w.Body.String(), "Schach")) {
 			t.Errorf("href %q: link shown %v", href, got)
 		}
+	}
+}
+
+// A long history must not push the way back out of reach: the header (with
+// the back link) and the status banner stay pinned while messages scroll.
+func TestHeaderAndBannerStayPinnedWhileTheHistoryScrolls(t *testing.T) {
+	_, body := render(t, Page{Peer: "Alex", Home: "/child", HomeLabel: "Zurück", Path: "/child/chat/x", Assets: "/child"})
+	top := strings.Index(body, `<div class="yp-top">`)
+	head := strings.Index(body, `<header class="yp-head">`)
+	banner := strings.Index(body, `id="yp-banner"`)
+	list := strings.Index(body, `id="yp-messages"`)
+	if top < 0 || !(top < head && head < banner && banner < list) {
+		t.Fatalf("header and banner must sit in the pinned top region before the list: %d %d %d %d", top, head, banner, list)
+	}
+	style := body[strings.Index(body, "<style>"):strings.Index(body, "</style>")]
+	for _, rule := range []string{".yp-top{position:sticky;top:0;", ".yp-compose{position:sticky;bottom:0;"} {
+		if !strings.Contains(style, rule) {
+			t.Errorf("style lacks %q", rule)
+		}
+	}
+}
+
+func TestMessagesAreGroupedByDayAndOwnMessagesShowASentTick(t *testing.T) {
+	day1 := time.Date(2026, 11, 28, 16, 0, 0, 0, time.Local)
+	day2 := time.Date(2026, 11, 30, 9, 41, 0, 0, time.Local)
+	_, body := render(t, Page{Peer: "Alex", Messages: []Message{
+		NewMessage(1, true, "eins", day1), NewMessage(2, false, "zwei", day1.Add(time.Minute)), NewMessage(3, false, "drei", day2)}})
+	if n := strings.Count(body, `class="yp-day"`); n != 2 {
+		t.Fatalf("want one separator per day, got %d", n)
+	}
+	first := strings.Index(body, `<li class="yp-day" data-day="2026-11-28"><span>28.11.2026</span></li>`)
+	second := strings.Index(body, `<li class="yp-day" data-day="2026-11-30"><span>30.11.2026</span></li>`)
+	if first < 0 || second < 0 || !(first < strings.Index(body, "eins") && strings.Index(body, "zwei") < second && second < strings.Index(body, "drei")) {
+		t.Fatalf("separators missing or out of order: %s", body)
+	}
+	// Sent state is a tick for the eye and words for a screen reader.
+	if strings.Count(body, `<span class="yp-tick" aria-hidden="true">✓</span><span class="yp-sr">Gesendet</span>`) != 1 {
+		t.Error("exactly the own message carries the sent tick")
+	}
+}
+
+func TestButtonsHaveAccessibleNamesAndTheJumpButtonStartsHidden(t *testing.T) {
+	_, body := render(t, Page{Peer: "Alex", Home: "/child", HomeLabel: "Zurück zu deiner Crew", PlayHref: "/child/play/x", PlayLabel: "Schach mit Alex",
+		SafetyHref: "/child/chat/x/safety", SafetyLabel: "Melden oder blockieren", SafetyText: "Melden"})
+	for _, want := range []string{
+		`<button class="yp-send" type="submit"><svg`, `<span class="yp-sr">Senden</span></button>`,
+		`<button class="yp-jump" id="yp-jump" type="button" hidden aria-label="Zu den neusten Nachrichten">`,
+		`<a class="yp-back" href="/child" aria-label="Zurück zu deiner Crew"><svg`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	// The send button must stay the form's first button: the script disables
+	// it when the conversation ends.
+	if strings.Index(body, `class="yp-send"`) > strings.Index(body, `class="yp-jump"`) {
+		t.Error("send button must come before the jump button")
 	}
 }
