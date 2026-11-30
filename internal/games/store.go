@@ -323,26 +323,12 @@ type GuardianPrincipal struct {
 	TenantID, GuardianID string
 }
 
-// actor is whoever acts: a child on a device, or a guardian.
-type actor struct {
-	who    authz.Participant
-	device string
-}
-
 func childParticipant(tenantID, childID string) authz.Participant {
 	return authz.Participant{TenantID: tenantID, ID: childID, Kind: authz.ParticipantChild}
 }
 
 func guardianParticipant(tenantID, guardianID string) authz.Participant {
 	return authz.Participant{TenantID: tenantID, ID: guardianID, Kind: authz.ParticipantAdult}
-}
-
-func childActor(p Principal) actor {
-	return actor{who: childParticipant(p.Party.TenantID, p.Party.ChildID), device: p.DeviceID}
-}
-
-func guardianActor(g GuardianPrincipal) actor {
-	return actor{who: guardianParticipant(g.TenantID, g.GuardianID)}
 }
 
 // FamilyScope is the stable identifier of the games of a guardian with
@@ -586,19 +572,15 @@ type keyed struct {
 // Store is single-writer per file; a transactional shared backend is needed
 // for more than one server process.
 type Store struct {
-	mu       sync.Mutex
-	path     string
-	variant  Variant
-	contacts Contacts
-	devices  Devices
-	children Children
-	enabled  Enablement
-	now      func() time.Time
-	// families and guardians are set by EnableFamilies.
-	families  Families
-	guardians Guardians
-	rater     Rater
-	notify    func(Notice)
+	mu      sync.Mutex
+	path    string
+	variant Variant
+	// access decides who may play; families are switched on by
+	// EnableFamilies.
+	access *Access
+	now    func() time.Time
+	rater  Rater
+	notify func(Notice)
 
 	file  *os.File
 	size  int64
@@ -635,7 +617,11 @@ func OpenVariant(v Variant, path string, c Contacts, d Devices, ch Children, en 
 	if v.newRules == nil || v.Game == "" || path == "" || c == nil || d == nil || ch == nil || en == nil || now == nil {
 		return nil, ErrInvalid
 	}
-	s := &Store{variant: v, path: path, contacts: c, devices: d, children: ch, enabled: en, now: now,
+	access, err := NewAccess(v.Game, c, d, ch, en)
+	if err != nil {
+		return nil, err
+	}
+	s := &Store{variant: v, path: path, access: access, now: now,
 		games: map[string]*game{}, keys: map[idempotencyKey]keyed{}, coin: randomCoin, syncFile: (*os.File).Sync}
 	stat, err := os.Lstat(path)
 	created := errors.Is(err, os.ErrNotExist)
@@ -951,112 +937,18 @@ func (g *game) apply(e entry) {
 	g.entries = append(g.entries, e)
 }
 
-// allowedScope loads the current state behind one attempt for a scope and
-// returns the other player, whether it is a family game, and whether the
-// actor may play there right now. It runs at the moment of every call.
-func (s *Store) allowedScope(a actor, scope string) (authz.Participant, bool, bool) {
-	w := a.who
-	if scope == "" || w.TenantID == "" || w.ID == "" {
-		return authz.Participant{}, false, false
-	}
-	switch w.Kind {
-	case authz.ParticipantChild:
-		if a.device == "" {
-			return authz.Participant{}, false, false
-		}
-		self := contacts.Party{TenantID: w.TenantID, ChildID: w.ID}
-		if peer, grant, ok := s.contacts.Grant(scope, self); ok {
-			_, device := s.devices.ActiveDevice(w.TenantID, w.ID, a.device)
-			_, mine := s.children.ChildName(w.TenantID, w.ID)
-			_, other := s.children.ChildName(peer.TenantID, peer.ChildID)
-			allowed := authz.CanPlayGame(authz.GameAccess{
-				Conversation: authz.ConversationAccess{
-					Self: w, Peer: peer.Participant(),
-					SelfEnabled: mine, PeerEnabled: other, DeviceApproved: device, Contact: grant,
-				},
-				SelfGameEnabled: s.enabled.Enabled(w.TenantID, w.ID, s.variant.Game),
-				PeerGameEnabled: s.enabled.Enabled(peer.TenantID, peer.ChildID, s.variant.Game),
-			})
-			return peer.Participant(), false, allowed
-		}
-		if s.families == nil {
-			return authz.Participant{}, false, false
-		}
-		for _, g := range s.families.GuardiansOf(w.TenantID, w.ID) {
-			if FamilyScope(w.TenantID, g, w.ID) == scope {
-				guardian := guardianParticipant(w.TenantID, g)
-				return guardian, true, s.familyAllowed(a, guardian, w)
-			}
-		}
-	case authz.ParticipantAdult:
-		if s.families == nil {
-			return authz.Participant{}, false, false
-		}
-		for _, c := range s.families.Cards(w.ID, w.TenantID) {
-			if FamilyScope(w.TenantID, w.ID, c.ID) == scope {
-				child := childParticipant(w.TenantID, c.ID)
-				return child, true, s.familyAllowed(a, w, child)
-			}
-		}
-	}
-	return authz.Participant{}, false, false
-}
-
-// familyAllowed applies authz.CanPlayFamilyGame from current state.
-func (s *Store) familyAllowed(a actor, guardian, child authz.Participant) bool {
-	var grant authz.GuardianGrant
-	for _, c := range s.families.Cards(guardian.ID, guardian.TenantID) {
-		if c.ID == child.ID {
-			grant = authz.GuardianGrant{GuardianID: guardian.ID, ChildID: child.ID, TenantID: child.TenantID, Active: true,
-				CanManageDevices: c.Permissions.ManageDevices, CanApproveContacts: c.Permissions.ApproveContacts}
-		}
-	}
-	_, enabled := s.children.ChildName(child.TenantID, child.ID)
-	approved := false
-	if a.who == child && a.device != "" {
-		_, approved = s.devices.ActiveDevice(child.TenantID, child.ID, a.device)
-	}
-	return authz.CanPlayFamilyGame(authz.FamilyGameAccess{
-		Chat: authz.FamilyChatAccess{Self: a.who, Guardian: guardian, Child: child, Grant: grant,
-			GuardianActive: s.guardians.ActiveGuardian(context.Background(), guardian.ID, guardian.TenantID),
-			ChildEnabled:   enabled, DeviceApproved: approved},
-		ChildGameEnabled: s.enabled.Enabled(child.TenantID, child.ID, s.variant.Game),
-	})
-}
-
 // authorizedGame returns a game of which the actor is a player, if the
 // actor may play it now.
-func (s *Store) authorizedGame(a actor, gameID string) (*game, bool) {
+func (s *Store) authorizedGame(a Actor, gameID string) (*game, bool) {
 	g, ok := s.games[gameID]
 	if !ok {
 		return nil, false
 	}
-	peer, family, ok := s.allowedScope(a, g.scope)
+	peer, family, ok := s.access.Allowed(a, g.scope)
 	if !ok || family != g.family || !((a.who == g.inviter && peer == g.invitee) || (a.who == g.invitee && peer == g.inviter)) {
 		return nil, false
 	}
 	return g, true
-}
-
-// exists says whether the relationship behind a game still exists, which
-// decides what compaction keeps.
-func (s *Store) exists(g *game) bool {
-	if !g.family {
-		return s.contacts.Exists(g.scope)
-	}
-	if s.families == nil {
-		return true
-	}
-	adult, child := g.inviter, g.invitee
-	if adult.Kind != authz.ParticipantAdult {
-		adult, child = child, adult
-	}
-	for _, id := range s.families.GuardiansOf(child.TenantID, child.ID) {
-		if id == adult.ID {
-			return true
-		}
-	}
-	return false
 }
 
 // Rater rates finished games. Record must be idempotent by game key.
@@ -1171,9 +1063,11 @@ func (s *Store) EnableFamilies(f Families, g Guardians) error {
 	if f == nil || g == nil {
 		return ErrInvalid
 	}
+	if err := s.access.EnableFamilies(f, g); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.families, s.guardians = f, g
 	return s.compact()
 }
 
@@ -1252,18 +1146,18 @@ func inviteFingerprint(mode Mode, tips bool) string { return fmt.Sprintf("%s %t"
 // with one of the child's own guardians (FamilyScope). The inviter's colour
 // is chosen by the server; tips says whether both players may take tips.
 func (s *Store) Invite(p Principal, scope, clientID string, mode Mode, tips bool) (View, error) {
-	return s.invite(childActor(p), scope, clientID, mode, tips)
+	return s.invite(ChildActor(p), scope, clientID, mode, tips)
 }
 
 // GuardianInvite starts a game of a guardian with their own child.
 func (s *Store) GuardianInvite(g GuardianPrincipal, childID, clientID string, mode Mode, tips bool) (View, error) {
-	return s.invite(guardianActor(g), FamilyScope(g.TenantID, g.GuardianID, childID), clientID, mode, tips)
+	return s.invite(GuardianActor(g), FamilyScope(g.TenantID, g.GuardianID, childID), clientID, mode, tips)
 }
 
-func (s *Store) invite(p actor, contactID, clientID string, mode Mode, tips bool) (View, error) {
+func (s *Store) invite(p Actor, contactID, clientID string, mode Mode, tips bool) (View, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	peer, family, ok := s.allowedScope(p, contactID)
+	peer, family, ok := s.access.Allowed(p, contactID)
 	if !ok {
 		return View{}, ErrForbidden
 	}
@@ -1328,15 +1222,15 @@ func (s *Store) invite(p actor, contactID, clientID string, mode Mode, tips bool
 // Act performs one action. The second result is true when this client id
 // was already stored for the same action; nothing is written then.
 func (s *Store) Act(p Principal, gameID string, a Action) (View, bool, error) {
-	return s.act(childActor(p), gameID, a)
+	return s.act(ChildActor(p), gameID, a)
 }
 
 // GuardianAct is Act for a guardian in a game with their own child.
 func (s *Store) GuardianAct(g GuardianPrincipal, gameID string, a Action) (View, bool, error) {
-	return s.act(guardianActor(g), gameID, a)
+	return s.act(GuardianActor(g), gameID, a)
 }
 
-func (s *Store) act(p actor, gameID string, a Action) (View, bool, error) {
+func (s *Store) act(p Actor, gameID string, a Action) (View, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g, ok := s.authorizedGame(p, gameID)
@@ -1374,14 +1268,14 @@ func (s *Store) act(p actor, gameID string, a Action) (View, bool, error) {
 }
 
 // Game returns one game for one of its players.
-func (s *Store) Game(p Principal, gameID string) (View, error) { return s.game(childActor(p), gameID) }
+func (s *Store) Game(p Principal, gameID string) (View, error) { return s.game(ChildActor(p), gameID) }
 
 // GuardianGame is Game for a guardian.
 func (s *Store) GuardianGame(g GuardianPrincipal, gameID string) (View, error) {
-	return s.game(guardianActor(g), gameID)
+	return s.game(GuardianActor(g), gameID)
 }
 
-func (s *Store) game(p actor, gameID string) (View, error) {
+func (s *Store) game(p Actor, gameID string) (View, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g, ok := s.authorizedGame(p, gameID)
@@ -1394,18 +1288,18 @@ func (s *Store) game(p actor, gameID string) (View, error) {
 // Latest returns the unfinished game of a scope, or else its most recent
 // one. The second result is false when the scope has no stored game.
 func (s *Store) Latest(p Principal, scope string) (View, bool, error) {
-	return s.latest(childActor(p), scope)
+	return s.latest(ChildActor(p), scope)
 }
 
 // GuardianLatest is Latest for a guardian and one of their children.
 func (s *Store) GuardianLatest(g GuardianPrincipal, childID string) (View, bool, error) {
-	return s.latest(guardianActor(g), FamilyScope(g.TenantID, g.GuardianID, childID))
+	return s.latest(GuardianActor(g), FamilyScope(g.TenantID, g.GuardianID, childID))
 }
 
-func (s *Store) latest(p actor, contactID string) (View, bool, error) {
+func (s *Store) latest(p Actor, contactID string) (View, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, _, ok := s.allowedScope(p, contactID); !ok {
+	if _, _, ok := s.access.Allowed(p, contactID); !ok {
 		return View{}, false, ErrForbidden
 	}
 	now := s.now().UTC()
@@ -1483,7 +1377,7 @@ func (s *Store) compact() error {
 	for _, id := range ids {
 		g := s.games[id]
 		s.rate(g, now)
-		if !s.exists(g) {
+		if !s.access.Exists(g.scope, g.family, g.inviter, g.invitee) {
 			continue
 		}
 		if end, _, at := g.settle(now); end != "" && !now.Before(at.Add(Retention)) {

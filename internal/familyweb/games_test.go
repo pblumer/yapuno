@@ -174,3 +174,20 @@ func TestGamePagesSwitchFoursSeparately(t *testing.T) {
 		t.Fatalf("switch on: %s", w.Header().Get("Location"))
 	}
 }
+
+func TestGamePagesSwitchCodeSeparately(t *testing.T) {
+	h, settings := gamePages(t, testAuth{session: sessionA})
+	form := url.Values{"csrf_token": {sessionA.CSRFToken}, "child_id": {"child-a"}, "game": {"code"}, "enabled": {"no"}}
+	w := gamePost(h, form)
+	if w.Header().Get("Location") != "/family/games?child_id=child-a&done=code-off" || settings.Enabled("tenant-a", "child-a", play.GameCode) {
+		t.Fatalf("switch off: %s", w.Header().Get("Location"))
+	}
+	if !settings.Enabled("tenant-a", "child-a", play.GameChess) || !settings.Enabled("tenant-a", "child-a", play.GameFours) {
+		t.Fatal("only the code-breaking game must be off")
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/family/games?child_id=child-a&done=code-off", nil))
+	if body := w.Body.String(); !strings.Contains(body, "Codeknacker ist jetzt nicht mehr erlaubt.") || !strings.Contains(body, "Codeknacker erlauben") {
+		t.Fatalf("after: %s", body)
+	}
+}

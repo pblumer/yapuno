@@ -227,3 +227,10 @@ func TestFoursLinkInTheHeader(t *testing.T) {
 		t.Fatal("no link without FoursHref")
 	}
 }
+
+func TestCodeLinkInTheHeader(t *testing.T) {
+	_, body := render(t, Page{Peer: "Bea", CodeHref: "/child/code/abc", CodeLabel: "Codeknacker mit Bea", Path: "/child/chat/x", Assets: "/child", Home: "/child"})
+	if !strings.Contains(body, `href="/child/code/abc" aria-label="Codeknacker mit Bea"><svg`) {
+		t.Fatal("code link missing")
+	}
+}
