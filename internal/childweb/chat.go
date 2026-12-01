@@ -103,8 +103,11 @@ func (h *handler) renderChat(w http.ResponseWriter, r *http.Request, s childsess
 	} else if name, ok := h.peerName(s, conversationID); ok {
 		view.Peer, view.PeerFigure = name, h.peerFigure(self, conversationID)
 		// A conversation between children is their contact: the same id is
-		// the scope of their games.
+		// the scope of their games and calls.
 		h.offerPlay(&view, s, conversationID)
+		if h.opt.Calls.Board != nil {
+			view.CallPath = "/child/chat/" + conversationID + "/call"
+		}
 	} else {
 		http.Redirect(w, r, "/child", http.StatusSeeOther)
 		return
@@ -132,6 +135,9 @@ func (h *handler) renderChat(w http.ResponseWriter, r *http.Request, s childsess
 	view.CSRF, view.ClientID, view.Alert, view.Draft = s.CSRFToken, clientID, alert, draft
 	view.Threads = h.chatList(s, conversationID)
 	headers(w, true)
+	if view.CallPath != "" {
+		w.Header().Set("Permissions-Policy", "microphone=(self), camera=(), geolocation=()")
+	}
 	if err := chatpage.Render(w, status, view); err != nil {
 		http.Error(w, "Unable to display chat", http.StatusInternalServerError)
 	}

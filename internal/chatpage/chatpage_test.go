@@ -249,3 +249,30 @@ func TestTheComposeFieldStaysAboveAnOnScreenKeyboard(t *testing.T) {
 		t.Error("helper missing")
 	}
 }
+
+func TestCallControlsOnlyWhenACallPathIsGiven(t *testing.T) {
+	base := Page{Peer: "Bea <b>", Path: "/child/chat/abc", Assets: "/child", Conversation: "abc", CSRF: "token", Home: "/child"}
+	_, body := render(t, base)
+	for _, unwanted := range []string{`id="yp-callbar"`, "call.js", "data-call=", `id="yp-call"`} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("page without calls has %q", unwanted)
+		}
+	}
+	base.CallPath = "/child/chat/abc/call"
+	_, body = render(t, base)
+	for _, want := range []string{`data-call="/child/chat/abc/call"`, `data-peer="Bea &lt;b&gt;"`,
+		`<button type="button" class="yp-icon yp-callbtn" id="yp-call" hidden aria-label="Bea &lt;b&gt; anrufen">`,
+		`id="yp-callbar" hidden`, `id="yp-call-status"`, `role="status"`, `id="yp-call-accept"`, `id="yp-call-decline"`, `id="yp-call-mute"`, `aria-pressed="false"`,
+		`id="yp-call-hangup"`, `<audio id="yp-call-audio"`, `<script src="/child/call-utils.js" defer></script>`, `<script src="/child/call.js" defer></script>`,
+		"Es wird nichts aufgezeichnet."} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page with calls lacks %q", want)
+		}
+	}
+	if strings.Contains(string(CallJS), "innerHTML") || strings.Contains(string(CallJS), "eval(") || !strings.Contains(string(CallJS), `iceTransportPolicy: "relay"`) {
+		t.Error("call script must relay only and never inject markup")
+	}
+	if len(CallUtilsJS) == 0 {
+		t.Error("call helpers missing")
+	}
+}

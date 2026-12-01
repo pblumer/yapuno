@@ -1,7 +1,7 @@
 # ADR-DRAFT: Voice calls from every chat and during live games
 
-- **Status:** Proposed
-- **Implementation:** Not started. Prerequisite done on a branch: the game pages update in place without reloading ([updates without reloading](../planning/chess-preview.md#updates-without-reloading)).
+- **Status:** Accepted by the maintainer and product owner on 2026-12-01 (see [approval record](APPROVALS.md)); not independently reviewed
+- **Implementation:** First part on a branch (pending review): guardian switch and quiet times, and calls between two children from their chat through a TURN relay; see [calls preview](../planning/calls-preview.md). Calls with the own guardian, between guardians and during live games, the push notice, the call log and call reports are not implemented. The game pages already update in place ([updates without reloading](../planning/chess-preview.md#updates-without-reloading)).
 - **Date:** 2026-12-01
 - **Deciders:** maintainers; child-safety, privacy, security and accessibility review required before any implementation reaches a child
 
@@ -99,7 +99,7 @@ Chosen options (if approved): **calls from every chat and in live games; opt-out
 - A running call ends when the quiet time of either child begins. Both sides see "In 5 Minuten beginnt die Ruhezeit. Dann endet der Anruf." five minutes before (placeholder).
 - Calls between a child and its own guardians are not affected (proposed): the guardians set the quiet time and decide themselves whether to call. Calls between guardians are not affected.
 - **Time zone:** there is no per-family time zone yet. Until one exists, quiet times are evaluated in one server-wide IANA time zone (`YAPUNO_TIME_ZONE`, default `Europe/Zurich`), with daylight saving time from the standard library's time zone database, embedded with `time/tzdata` so that the server does not depend on the host's files. A family abroad therefore sees quiet times in Swiss time; the guardian page says which time zone applies.
-- On the day daylight saving time begins, a window boundary in the skipped hour takes effect at the first valid minute after it; on the day it ends, a boundary in the repeated hour takes effect at its first occurrence. Tests cover both days.
+- Quiet times follow the local wall clock. On the day daylight saving time begins, a window boundary in the skipped hour takes effect at the first valid minute after it; on the day it ends, the clock passes the repeated hour twice, so a boundary in that hour is crossed twice (a window starting at 02:30 is on, off for up to an hour, then on again). Tests cover both days. The default window has no boundary in those hours.
 - The server's clock decides; a device's clock is never used.
 
 ### Signalling
@@ -141,7 +141,7 @@ Chosen options (if approved): **calls from every chat and in live games; opt-out
 
 ## Not decided here
 - Quiet times per weekday, school times and holidays; a per-family time zone.
-- **Operation of the relay:** where it runs, which public UDP and TCP ports it needs, TLS for `turns:` and its monitoring.
+- **Operation of the relay:** it runs at yapuno.app (product owner decision of 2026-12-01). Ports, TLS for `turns:`, log retention and monitoring are set in the infrastructure repository and still need a privacy review.
 - **Block and report between adults** and in the family chat; today an adult cannot stop calls from another adult of a connected family other than by asking a guardian to end the children's contact.
 - Push for guardians, so that guardians can be reached when the page is closed.
 - A shell that keeps a call while moving between chat and game, and a content-free call line in the chat.
