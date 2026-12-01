@@ -74,7 +74,7 @@ Page rendered at 320 and 390 CSS px: no horizontal overflow; tap on a bishop hig
 
 ## Updates without reloading
 
-With a script, the game pages of chess, four in a row and the code-breaking game are never reloaded or left by themselves (`internal/chesspage/play-live.js`), so that something else on the page, such as a call later ([voice ADR draft](../adr/draft-voice-in-live-games.md)), keeps running.
+With a script, the game pages of chess, four in a row and the code-breaking game are never reloaded or left by themselves (`internal/chesspage/play-live.js`), so that something else on the page, such as a call later ([voice ADR draft](../adr/draft-voice-calls.md)), keeps running.
 
 - Every form of the page is posted in the background with the same fields a no-script post sends, including the CSRF token and the client id; the server's handlers are unchanged. The answer (the page after the redirect, or the page with an error and its status) is parsed as an inert document and its main element replaces the current one. The same happens when polling sees a change.
 - Only the same page is shown in place. A redirect elsewhere on the own origin (for example home, when playing is no longer allowed) is followed; one to another origin never. `401` and `403` go home as before. Any other answer leaves the page as it was and says that it did not work.

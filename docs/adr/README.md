@@ -32,4 +32,4 @@ Yapuno follows an Atlas-inspired ADR process. An ADR states **why** a choice is 
 - [A code-breaking game ("Codeknacker") as a third game](draft-yapuno-play-code.md)
 - [Content-free Web Push notifications for children's devices](draft-web-push.md)
 - [Guardians sign in with e-mail address and password](draft-guardian-password-sign-in.md)
-- [Talking to each other during a live game](draft-voice-in-live-games.md)
+- [Voice calls from every chat and during live games](draft-voice-calls.md)
