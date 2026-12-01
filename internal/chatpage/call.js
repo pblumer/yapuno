@@ -39,6 +39,15 @@
   // failedCall is the id of a call whose sound connection failed here; its
   // end is explained as such.
   let failedCall = "";
+  // notice explains why a tap did nothing (microphone, refused request). It
+  // stays for a while: the next poll must not wipe it out.
+  let notice = null;
+  const NOTICE_MS = 8000;
+  function say(text) {
+    notice = text ? {text, until: Date.now() + NOTICE_MS} : null;
+    render();
+    if (text) setTimeout(render, NOTICE_MS + 50);
+  }
 
   function stopMedia() {
     if (pc) { try { pc.close(); } catch (_) { /* already closed */ } }
@@ -58,7 +67,7 @@
     }
     startButton.hidden = !screen.callable;
     for (const [name, b] of Object.entries(buttons)) b.hidden = !screen.buttons.includes(name);
-    const text = screen.text;
+    const text = screen.text || util.shownNotice(notice, Date.now(), screen.live);
     if (statusLine.textContent !== text) statusLine.textContent = text;
     bar.hidden = text === "";
     if (!screen.live && (pc || mic)) stopMedia();
@@ -69,11 +78,8 @@
     try {
       mic = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}, video: false});
       return true;
-    } catch (_) {
-      view = null;
-      render();
-      statusLine.textContent = "Ohne Mikrofon geht es nicht. Erlaube das Mikrofon in den Einstellungen des Browsers.";
-      bar.hidden = false;
+    } catch (err) {
+      say(util.micNotice(err && err.name));
       return false;
     }
   }
@@ -128,6 +134,7 @@
         headers: {"Content-Type": "application/json", "Accept": "application/json", "X-CSRF-Token": csrf},
         body: JSON.stringify(body)});
     } catch (_) {
+      if (kind === "request" || kind === "accept") say(util.requestNotice(0, peer));
       return 0;
     }
     if (r.status === 200) {
@@ -135,9 +142,9 @@
       if (data) take(data);
       return 200;
     }
-    if (r.status === 403 || r.status === 401) { view = null; stopMedia(); render(); return r.status; }
-    if (r.status === 429) { statusLine.textContent = "Ihr habt euch in der letzten Stunde schon oft angerufen. Versuch es später nochmals."; bar.hidden = false; }
-    if (r.status === 409 && kind === "request") { statusLine.textContent = (peer || "Dein Kontakt") + " ist gerade nicht erreichbar."; bar.hidden = false; }
+    if (r.status === 403 || r.status === 401) { view = null; stopMedia(); }
+    if (kind === "request" || kind === "accept") say(util.requestNotice(r.status, peer));
+    else render();
     return r.status;
   }
 
@@ -227,6 +234,7 @@
 
   startButton.addEventListener("click", async () => {
     startButton.disabled = true;
+    say("");
     if (await microphone()) {
       if ((await send("request")) !== 200) stopMedia();
     }

@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {callScreen, durationText, backoff} = require("./call-utils.js");
+const {callScreen, durationText, backoff, micNotice, requestNotice, shownNotice} = require("./call-utils.js");
 
 const peer = "Bea";
 
@@ -71,4 +71,34 @@ test("durations and polling back-off", () => {
   assert.equal(backoff(1000, 0), 1000);
   assert.equal(backoff(1000, 3), 8000);
   assert.equal(backoff(1000, 20), 30000);
+});
+
+test("a refused microphone says why, in words a child understands", () => {
+  assert.match(micNotice("NotAllowedError"), /Mikrofon ist für diese Seite nicht erlaubt/);
+  assert.match(micNotice("SecurityError"), /Mikrofon ist für diese Seite nicht erlaubt/);
+  assert.match(micNotice("NotFoundError"), /Kein Mikrofon gefunden/);
+  assert.match(micNotice("NotReadableError"), /anderen App/);
+  assert.match(micNotice("NotSupportedError"), /Browser kann das Mikrofon hier nicht verwenden/);
+  assert.match(micNotice("AbortError"), /Mikrofon konnte nicht gestartet werden/);
+  assert.match(micNotice(undefined), /Mikrofon konnte nicht gestartet werden/);
+  // The technical name is kept in brackets for the trial, never markup.
+  assert.match(micNotice("NotAllowedError"), /\(NotAllowedError\)$/);
+  assert.doesNotMatch(micNotice("<b>x</b>"), /</);
+});
+
+test("a refused call request explains itself; success needs no notice", () => {
+  assert.equal(requestNotice(200, "Noel"), "");
+  assert.equal(requestNotice(409, "Noel"), "Noel ist gerade nicht erreichbar. Versuch es später nochmals.");
+  assert.match(requestNotice(429, "Noel"), /in der letzten Stunde schon oft/);
+  assert.match(requestNotice(403, "Noel"), /Anrufen ist gerade nicht möglich/);
+  assert.match(requestNotice(0, "Noel"), /Keine Verbindung/);
+  assert.match(requestNotice(503, ""), /hat nicht geklappt/);
+});
+
+test("a notice stays until it expires or a call goes on", () => {
+  const notice = {text: "Kein Mikrofon gefunden.", until: 10000};
+  assert.equal(shownNotice(notice, 9000, false), "Kein Mikrofon gefunden.");
+  assert.equal(shownNotice(notice, 10001, false), "");
+  assert.equal(shownNotice(notice, 9000, true), "");
+  assert.equal(shownNotice(null, 9000, false), "");
 });

@@ -32,7 +32,8 @@ The three call variables go together; the server refuses to start with only some
 3. The caller taps it; the browser asks for the microphone only now. The other child sees "Alex ruft an." with **Annehmen** and **Ablehnen** on the open chat page (no ringing outside the page yet).
 4. Accepting asks for the microphone. The page shows "Verbindung wird aufgebaut …" until sound can actually flow, then "Im Gespräch mit … · m:ss" with **Stumm** (a toggle) and **Auflegen**, and "Es wird nichts aufgezeichnet."
 5. A call ends by hanging up, by leaving the page (the browser asks first), after 45 seconds without answer or connection, after 60 minutes, or as soon as access ends (block, guardian switch, quiet time, device lock, removed profile or contact). Five minutes before a quiet time both see a warning. A caller is told only "… ist gerade nicht erreichbar", never whether the call was declined.
-6. If no connection through the relay is possible, the page says "Die Verbindung hat nicht geklappt" and ends the call for both; it never shows a call as running without sound.
+6. If the microphone cannot be used or a request is refused, the call bar says why and keeps the sentence for eight seconds: microphone not allowed, not found, used by another app, not usable in this browser (the browser's error name in brackets, for the trial), the other side busy, too many calls, or no connection.
+7. If no connection through the relay is possible, the page says "Die Verbindung hat nicht geklappt" and ends the call for both; it never shows a call as running without sound.
 
 ## Security and privacy properties (tested)
 
