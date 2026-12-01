@@ -18,6 +18,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/pblumer/yapuno/internal/appearance"
 	"github.com/pblumer/yapuno/internal/authz"
@@ -106,6 +107,9 @@ type Options struct {
 	CodePractice CodePractice
 	// Push lets a child switch content-free notifications on for its device.
 	Push Push
+	// Calls enables voice calls from a chat between two children. It
+	// requires Messages and Contacts.
+	Calls Calls
 }
 
 // FamilyThread is the conversation of the authenticated child with one of
@@ -140,6 +144,12 @@ func New(sessions Sessions, children Children, opt Options) (http.Handler, error
 	}
 	if opt.Family != nil && opt.Messages == nil {
 		return nil, errors.New("family conversations require messaging")
+	}
+	if (opt.Calls.Board != nil || opt.Calls.Relay != nil) && (opt.Calls.Board == nil || opt.Calls.Relay == nil || opt.Messages == nil || opt.Contacts == nil) {
+		return nil, errors.New("calls require a switchboard, a relay, messaging and the contact store")
+	}
+	if opt.Calls.Board != nil && opt.Calls.Now == nil {
+		opt.Calls.Now = time.Now
 	}
 	if opt.Reports != nil && opt.Messages == nil {
 		return nil, errors.New("reporting requires messaging")
@@ -194,6 +204,12 @@ func New(sessions Sessions, children Children, opt Options) (http.Handler, error
 		mux.HandleFunc("POST /child/chat/{id}/send", h.sendForm)
 		mux.HandleFunc("GET /child/chat/{id}/messages", h.historyJSON)
 		mux.HandleFunc("POST /child/chat/{id}/messages", h.sendJSON)
+		if opt.Calls.Board != nil {
+			mux.HandleFunc("GET /child/call.js", h.asset(chatpage.CallJS))
+			mux.HandleFunc("GET /child/call-utils.js", h.asset(chatpage.CallUtilsJS))
+			mux.HandleFunc("GET /child/chat/{id}/call", h.callState)
+			mux.HandleFunc("POST /child/chat/{id}/call", h.callAct)
+		}
 	}
 	if opt.Games != nil {
 		mux.HandleFunc("GET /child/chess.js", h.asset(chesspage.JS))
@@ -257,6 +273,9 @@ func headers(w http.ResponseWriter, scripts bool) {
 		csp = cspScripts
 	}
 	w.Header().Set("Content-Security-Policy", csp)
+	// No page may use the microphone, camera or location unless it says
+	// so itself (the chat page with calls allows the microphone).
+	w.Header().Set("Permissions-Policy", "microphone=(), camera=(), geolocation=()")
 }
 
 func (h *handler) asset(content []byte) http.HandlerFunc {

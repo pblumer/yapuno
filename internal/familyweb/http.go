@@ -79,6 +79,9 @@ type Options struct {
 	// GamePages links each child a guardian may approve contacts for to
 	// "Spiele" (NewGamePages).
 	GamePages bool
+	// CallPages links each child a guardian may approve contacts for to
+	// "Telefonieren" (NewCallPages).
+	CallPages bool
 	// FamilyGames links each own child to chess with that child
 	// (NewPlayPages) while the store allows it; nil means none.
 	FamilyGames FamilyGames
@@ -93,7 +96,7 @@ func NewWithOptions(auth Authenticator, store FamilyStore, opt Options) (http.Ha
 	if auth == nil || store == nil {
 		return nil, errors.New("authenticator and store are required")
 	}
-	h := &handler{auth: auth, store: store, looks: opt.Looks, devicesEnabled: opt.DevicePages, contactsEnabled: opt.ContactPages, securityEnabled: opt.SecurityPages, reports: opt.Reports, children: opt.Children, inviteEnabled: opt.InvitePages, chat: opt.Chat, inactive: opt.Inactive, version: opt.Version, deleteEnabled: opt.DeletePages, guardianNames: opt.Names, gamesEnabled: opt.GamePages, familyGames: opt.FamilyGames, familyFours: opt.FamilyFours, familyCode: opt.FamilyCode}
+	h := &handler{auth: auth, store: store, looks: opt.Looks, devicesEnabled: opt.DevicePages, contactsEnabled: opt.ContactPages, securityEnabled: opt.SecurityPages, reports: opt.Reports, children: opt.Children, inviteEnabled: opt.InvitePages, chat: opt.Chat, inactive: opt.Inactive, version: opt.Version, deleteEnabled: opt.DeletePages, guardianNames: opt.Names, gamesEnabled: opt.GamePages, callsEnabled: opt.CallPages, familyGames: opt.FamilyGames, familyFours: opt.FamilyFours, familyCode: opt.FamilyCode}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /family", h.view)
 	mux.HandleFunc("POST /family/rename", h.rename)
@@ -121,6 +124,7 @@ type handler struct {
 	deleteEnabled   bool
 	guardianNames   GuardianNames
 	gamesEnabled    bool
+	callsEnabled    bool
 	familyGames     FamilyGames
 	familyFours     FamilyGames
 	familyCode      FamilyCodeDuels

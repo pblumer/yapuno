@@ -14,11 +14,16 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
+	// Quiet times are read in a named time zone; the database is embedded
+	// so that the server does not depend on the host's files.
+	_ "time/tzdata"
 
 	"github.com/pblumer/yapuno/internal/appearance"
 	"github.com/pblumer/yapuno/internal/authz"
+	"github.com/pblumer/yapuno/internal/calls"
 	"github.com/pblumer/yapuno/internal/childsession"
 	"github.com/pblumer/yapuno/internal/childweb"
 	"github.com/pblumer/yapuno/internal/codegames"
@@ -99,6 +104,12 @@ type optionalStores struct {
 	// contacts.
 	play  *play.Settings
 	games *games.Store
+	// callSettings records whether other children may call a child and the
+	// child's quiet time; it needs messages (the children's chat).
+	callSettings *calls.Settings
+	// relay hands out credentials for the TURN relay that carries calls;
+	// callSettings and relay go together.
+	relay *calls.Relay
 	// practice stores games against the computer; it needs games.
 	practice *practice.Store
 	// fours stores games of four in a row like games; it needs games.
@@ -478,6 +489,9 @@ func newEraser(families *familystore.Store, directory *guardiandirectory.Directo
 	if opt.play != nil {
 		cfg.Before = append(cfg.Before, erasure.Dependent{Name: "game settings", Store: opt.play})
 	}
+	if opt.callSettings != nil {
+		cfg.Before = append(cfg.Before, erasure.Dependent{Name: "call settings", Store: opt.callSettings})
+	}
 	if opt.practice != nil {
 		cfg.Before = append(cfg.Before, erasure.Dependent{Name: "practice games", Store: opt.practice})
 	}
@@ -623,6 +637,15 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 		// Guardians who create families and profiles themselves can also
 		// delete them.
 		familyOptions.DeletePages = true
+	}
+	if (opt.callSettings == nil) != (opt.relay == nil) {
+		return nil, errors.New("call settings and the relay go together")
+	}
+	if opt.callSettings != nil {
+		if opt.messages == nil || opt.contacts == nil || opt.pairing == nil {
+			return nil, errors.New("calls require the children's chat")
+		}
+		familyOptions.CallPages = true
 	}
 	if opt.games != nil {
 		if opt.play == nil || opt.contacts == nil || opt.pairing == nil {
@@ -797,6 +820,13 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 		}
 		mux.Handle("/family/look", lookRoutes)
 	}
+	if opt.callSettings != nil {
+		callRoutes, err := familyweb.NewCallPages(auth, opt.callSettings, store, looks)
+		if err != nil {
+			return nil, err
+		}
+		mux.Handle("/family/calls", callRoutes)
+	}
 	if opt.games != nil {
 		gameRoutes, err := familyweb.NewGamePages(auth, opt.play, store, looks)
 		if err != nil {
@@ -905,6 +935,17 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 		if opt.fours != nil {
 			childOptions.Fours = opt.fours
 		}
+		if opt.callSettings != nil {
+			access, err := calls.NewAccess(opt.contacts, opt.pairing, store, opt.callSettings)
+			if err != nil {
+				return nil, err
+			}
+			board, err := calls.NewSwitchboard(access, now)
+			if err != nil {
+				return nil, err
+			}
+			childOptions.Calls = childweb.Calls{Board: board, Relay: opt.relay, Now: now}
+		}
 		if opt.foursPractice != nil {
 			childOptions.FoursPractice = opt.foursPractice
 		}
@@ -976,6 +1017,10 @@ func main() {
 	namesPath := flag.String("guardian-names", os.Getenv("YAPUNO_GUARDIAN_NAMES_FILE"), "optional private file for the names guardians choose to be shown by; requires the guardian chat")
 	sessionsPath := flag.String("guardian-sessions", os.Getenv("YAPUNO_GUARDIAN_SESSIONS_FILE"), "optional private file; lets guardians stay signed in on a device for 30 days, also across restarts")
 	signupPath := flag.String("signup", os.Getenv("YAPUNO_SIGNUP_FILE"), "optional private invitation file; switches invited self-registration on (guardianship is then self-declared)")
+	callsPath := flag.String("calls", os.Getenv("YAPUNO_CALLS_FILE"), "optional private file for the calls guardians allow per child and their quiet times; requires the message log")
+	turnURLs := flag.String("turn-urls", os.Getenv("YAPUNO_TURN_URLS"), "comma-separated turn: or turns: URLs of the relay for calls; requires -calls")
+	turnSecretPath := flag.String("turn-secret", os.Getenv("YAPUNO_TURN_SECRET_FILE"), "private file with the relay's shared secret (at least 32 bytes); requires -calls")
+	timeZone := flag.String("time-zone", envOr("YAPUNO_TIME_ZONE", "Europe/Zurich"), "IANA time zone in which quiet times are read")
 	playPath := flag.String("play", os.Getenv("YAPUNO_PLAY_FILE"), "optional private file for the games guardians allow per child; requires the games log")
 	ratingsPath := flag.String("ratings", os.Getenv("YAPUNO_RATINGS_FILE"), "optional private file for each child's private chess rating; requires the games log")
 	practicePath := flag.String("practice", os.Getenv("YAPUNO_PRACTICE_FILE"), "optional private file for practice games against the computer; requires the games log")
@@ -1086,6 +1131,35 @@ func main() {
 		}
 		log.Printf("invited self-registration is ON: guardianship is self-declared and not verified; use synthetic profiles only")
 	}
+	var callSettings *calls.Settings
+	var relay *calls.Relay
+	if *callsPath != "" {
+		if messageStore == nil {
+			log.Fatal("YAPUNO_CALLS_FILE requires YAPUNO_MESSAGES_FILE")
+		}
+		loc, err := time.LoadLocation(*timeZone)
+		if err != nil || *timeZone == "" || *timeZone == "Local" {
+			log.Fatal("YAPUNO_TIME_ZONE must be an IANA time zone name")
+		}
+		if callSettings, err = calls.OpenSettings(*callsPath, store, loc); err != nil {
+			log.Fatal("call settings unavailable, insecure or corrupt")
+		}
+		secret, err := readPrivateSecret(*turnSecretPath)
+		if err != nil {
+			log.Fatal("YAPUNO_CALLS_FILE requires YAPUNO_TURN_SECRET_FILE: a private file with at least 32 bytes")
+		}
+		var urls []string
+		for _, u := range strings.Split(*turnURLs, ",") {
+			if u = strings.TrimSpace(u); u != "" {
+				urls = append(urls, u)
+			}
+		}
+		if relay, err = calls.NewRelay(urls, secret, 10*time.Minute); err != nil {
+			log.Fatal("YAPUNO_CALLS_FILE requires YAPUNO_TURN_URLS with turn: or turns: URLs")
+		}
+	} else if *turnURLs != "" || *turnSecretPath != "" {
+		log.Fatal("YAPUNO_TURN_URLS and YAPUNO_TURN_SECRET_FILE require YAPUNO_CALLS_FILE")
+	}
 	var playSettings *play.Settings
 	var gameStore *games.Store
 	if (*playPath == "") != (*gamesPath == "") {
@@ -1193,7 +1267,7 @@ func main() {
 			log.Fatal("guardian session file unavailable, insecure or corrupt")
 		}
 	}
-	application, err := newApp(*origin, store, directory, sender, sessions, optionalStores{pairing: pairingStore, appearance: appearanceStore, contacts: contactStore, messages: messageStore, guardianLocks: guardianLocks, reports: reportStore, signup: signupStore, guardianChat: guardianChatStore, guardianNames: guardianNameStore, play: playSettings, games: gameStore, practice: practiceStore, fours: foursStore, foursPractice: foursPracticeStore, code: codeStore, codeAccess: codeAccess, codePractice: codePracticeStore, ratings: ratingStore, pushKey: pushKey, push: pushStore})
+	application, err := newApp(*origin, store, directory, sender, sessions, optionalStores{pairing: pairingStore, appearance: appearanceStore, contacts: contactStore, messages: messageStore, guardianLocks: guardianLocks, reports: reportStore, signup: signupStore, guardianChat: guardianChatStore, guardianNames: guardianNameStore, play: playSettings, callSettings: callSettings, relay: relay, games: gameStore, practice: practiceStore, fours: foursStore, foursPractice: foursPracticeStore, code: codeStore, codeAccess: codeAccess, codePractice: codePracticeStore, ratings: ratingStore, pushKey: pushKey, push: pushStore})
 	if err != nil {
 		log.Fatalf("invalid HTTPS origin or dependencies: %v", err)
 	}
@@ -1220,4 +1294,37 @@ func main() {
 	if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+}
+
+// envOr returns the environment variable or, when it is unset or empty, the
+// default.
+func envOr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
+}
+
+// readPrivateSecret reads a secret from a private regular file (no symbolic
+// link, not readable by others) and trims a final line break.
+func readPrivateSecret(path string) ([]byte, error) {
+	if path == "" {
+		return nil, errors.New("no secret file")
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 4096 {
+		return nil, errors.New("secret file must be a small private regular file")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	data = []byte(strings.TrimRight(string(data), "\r\n"))
+	if len(data) < 32 {
+		return nil, errors.New("secret too short")
+	}
+	return data, nil
 }

@@ -26,6 +26,15 @@ var JS []byte
 //go:embed chat-utils.js
 var UtilsJS []byte
 
+// CallJS and CallUtilsJS are the voice call script and its pure helpers,
+// served under Assets as call.js and call-utils.js where calls are on.
+//
+//go:embed call.js
+var CallJS []byte
+
+//go:embed call-utils.js
+var CallUtilsJS []byte
+
 const pageCSS = `body{margin:0}
 .yp-chat{--yp-chat-side:calc(50% - 20rem);box-sizing:border-box;background-color:var(--yp-bg);background-image:var(--yp-wallpaper);background-size:var(--yp-wallpaper-size);color:var(--yp-text);font-family:var(--yp-font-body);font-size:var(--yp-font-size);line-height:1.4}
 .yp-chat *{box-sizing:border-box}
@@ -53,6 +62,18 @@ const pageCSS = `body{margin:0}
 .yp-glyph{font-size:1.35rem;line-height:1}
 .yp-back:active,.yp-icon:active,.yp-help:active,.yp-send:active,.yp-jump:active{transform:scale(.94)}
 @media (min-width:480px){.yp-icon{padding:0 .8rem 0 .6rem}.yp-icon .yp-label{display:inline}}
+.yp-callbar{margin:0;padding:.55rem .9rem;padding-inline:max(.9rem,var(--yp-chat-side));background:var(--yp-surface);border-bottom:2px solid var(--yp-accent)}
+.yp-callbar[hidden]{display:none}
+.yp-call-status{margin:0 0 .4rem;font-weight:700;overflow-wrap:anywhere}
+.yp-call-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.yp-call-actions button{min-height:44px;min-width:44px;padding:.45rem 1rem;border:2px solid var(--yp-text-muted);border-radius:999px;background:var(--yp-bg);color:var(--yp-text);font:inherit;font-weight:700;cursor:pointer}
+.yp-call-actions button[hidden]{display:none}
+.yp-call-actions .yp-call-go{border-color:var(--yp-accent);background:var(--yp-accent);color:var(--yp-on-accent)}
+.yp-call-actions .yp-call-stop{border-color:var(--yp-danger-text);color:var(--yp-danger-text)}
+.yp-call-actions [aria-pressed="true"]{border-color:var(--yp-accent);box-shadow:inset 0 0 0 2px var(--yp-accent)}
+.yp-call-actions button:focus-visible{outline:3px solid var(--yp-focus);outline-offset:2px}
+.yp-call-note{margin:.35rem 0 0;font-size:.78rem;color:var(--yp-text-muted)}
+.yp-callbtn[hidden]{display:none}
 .yp-banner{margin:0;padding:.6rem .9rem;padding-inline:max(.9rem,var(--yp-chat-side));background:var(--yp-surface);border-bottom:2px solid var(--yp-danger-text);font-weight:700}
 .yp-list{flex:1;list-style:none;margin:0;padding:.75rem max(.6rem,env(safe-area-inset-right),var(--yp-chat-side)) 1rem max(.6rem,env(safe-area-inset-left),var(--yp-chat-side));display:flex;flex-direction:column;gap:.45rem}
 .yp-msg{position:relative;max-width:min(82%,36rem);padding:.4rem .6rem .35rem .7rem;border-radius:min(var(--yp-bubble-radius),18px);border:var(--yp-bubble-border);box-shadow:var(--yp-bubble-shadow);overflow-wrap:anywhere}
@@ -106,27 +127,31 @@ const IconPlay template.HTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focu
 const IconCode template.HTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4.5" y="10.5" width="15" height="10" rx="2.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10.5V7.5a4 4 0 018 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15.2" r="1.7" fill="currentColor"/></svg>`
 
 const (
-	iconBack = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-	iconFlag = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 21V4m0 0h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-	iconSend = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.4 20.4l17.45-7.48a1 1 0 000-1.84L3.4 3.6a.99.99 0 00-1.39.91L2 9.12c0 .5.37.93.87.99L17 12 2.87 13.88c-.5.07-.87.5-.87 1l.01 4.61c0 .71.73 1.2 1.39.91z" fill="currentColor"/></svg>`
-	iconDown = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+	iconBack  = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+	iconFlag  = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 21V4m0 0h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+	iconSend  = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.4 20.4l17.45-7.48a1 1 0 000-1.84L3.4 3.6a.99.99 0 00-1.39.91L2 9.12c0 .5.37.93.87.99L17 12 2.87 13.88c-.5.07-.87.5-.87 1l.01 4.61c0 .71.73 1.2 1.39.91z" fill="currentColor"/></svg>`
+	iconPhone = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.6 10.8a15.1 15.1 0 006.6 6.6l2.2-2.2a1 1 0 011-.25 11.4 11.4 0 003.6.57 1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.45.57 3.57a1 1 0 01-.25 1z" fill="currentColor"/></svg>`
+	iconDown  = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 )
 
 var page = template.Must(template.New("chat").Funcs(template.FuncMap{
 	"icon": func(name string) template.HTML {
-		return map[string]template.HTML{"back": iconBack, "flag": iconFlag, "send": iconSend, "down": iconDown, "play": IconPlay}[name]
+		return map[string]template.HTML{"back": iconBack, "flag": iconFlag, "send": iconSend, "down": iconDown, "play": IconPlay, "phone": iconPhone}[name]
 	},
 }).Parse(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>Yapuno – {{.Peer}}</title><style>{{.CSS}}</style></head><body>
-<div class="yp-chat{{if .Threads}} yp-split{{end}}" id="yp-chat" data-yp-skin="{{.Skin}}" data-conversation="{{.Conversation}}" data-csrf="{{.CSRF}}" data-last-seq="{{.LastSeq}}" data-base="{{.Path}}/messages" data-home="{{.Home}}">
+<div class="yp-chat{{if .Threads}} yp-split{{end}}" id="yp-chat" data-yp-skin="{{.Skin}}" data-conversation="{{.Conversation}}" data-csrf="{{.CSRF}}" data-last-seq="{{.LastSeq}}" data-base="{{.Path}}/messages" data-home="{{.Home}}"{{if .CallPath}} data-call="{{.CallPath}}" data-peer="{{.Peer}}"{{end}}>
 {{if .Threads}}<nav class="yp-side" aria-label="Chats">{{range $i, $g := .Threads}}<p class="yp-group" id="yp-group-{{$i}}">{{$g.Title}}</p><ul aria-labelledby="yp-group-{{$i}}">{{range $g.Threads}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Figure}}<span>{{.Name}}{{if .Detail}}<small>{{.Detail}}</small>{{end}}</span></a></li>{{end}}</ul>{{end}}</nav>
 {{end}}<main class="yp-pane">
-<div class="yp-top"><header class="yp-head"><a class="yp-back" href="{{.Home}}" aria-label="{{.HomeLabel}}">{{icon "back"}}</a>{{.PeerFigure}}<div class="yp-peer"><h1>{{.Peer}}</h1><p>{{.Subtitle}}</p></div>{{if .PlayHref}}<a class="yp-icon" href="{{.PlayHref}}" aria-label="{{.PlayLabel}}">{{icon "play"}}<span class="yp-label">Spielen</span></a>{{end}}{{if .SafetyHref}}<a class="yp-help" href="{{.SafetyHref}}" aria-label="{{.SafetyLabel}}">{{icon "flag"}}<span class="yp-label">{{.SafetyText}}</span></a>{{end}}</header>
+<div class="yp-top"><header class="yp-head"><a class="yp-back" href="{{.Home}}" aria-label="{{.HomeLabel}}">{{icon "back"}}</a>{{.PeerFigure}}<div class="yp-peer"><h1>{{.Peer}}</h1><p>{{.Subtitle}}</p></div>{{if .CallPath}}<button type="button" class="yp-icon yp-callbtn" id="yp-call" hidden aria-label="{{.Peer}} anrufen">{{icon "phone"}}<span class="yp-label">Anrufen</span></button>{{end}}{{if .PlayHref}}<a class="yp-icon" href="{{.PlayHref}}" aria-label="{{.PlayLabel}}">{{icon "play"}}<span class="yp-label">Spielen</span></a>{{end}}{{if .SafetyHref}}<a class="yp-help" href="{{.SafetyHref}}" aria-label="{{.SafetyLabel}}">{{icon "flag"}}<span class="yp-label">{{.SafetyText}}</span></a>{{end}}</header>
+{{if .CallPath}}<section class="yp-callbar" id="yp-callbar" hidden aria-label="Anruf"><p class="yp-call-status" id="yp-call-status" role="status"></p><div class="yp-call-actions"><button type="button" class="yp-call-go" id="yp-call-accept" hidden>Annehmen</button><button type="button" id="yp-call-decline" hidden>Ablehnen</button><button type="button" id="yp-call-mute" aria-pressed="false" hidden>Stumm</button><button type="button" class="yp-call-stop" id="yp-call-hangup" hidden>Auflegen</button></div><p class="yp-call-note">Es wird nichts aufgezeichnet.</p><audio id="yp-call-audio" autoplay></audio></section>{{end}}
 <p class="yp-banner" id="yp-banner" role="{{if .Alert}}alert{{else}}status{{end}}"{{if not .Alert}} hidden{{end}}>{{.Alert}}</p></div>
 <ol class="yp-list" id="yp-messages" aria-label="Nachrichten">{{range .Entries}}{{if .NewDay}}<li class="yp-day" data-day="{{.Day}}"><span>{{.DayLabel}}</span></li>{{end}}<li class="yp-msg {{if .Mine}}yp-mine{{else}}yp-theirs{{end}}" data-seq="{{.Seq}}"><p class="yp-text">{{.Body}}</p><p class="yp-meta"><time datetime="{{.ISO}}">{{.Clock}}</time>{{if .Mine}}<span class="yp-tick" aria-hidden="true">✓</span><span class="yp-sr">Gesendet</span>{{end}}</p></li>{{else}}<li class="yp-empty">Noch keine Nachrichten. Schreib die erste!</li>{{end}}</ol>
 <form class="yp-compose" id="yp-compose" method="post" action="{{.Path}}/send"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="client_id" value="{{.ClientID}}"><label class="yp-sr" for="yp-body">Nachricht an {{.Peer}}</label><textarea id="yp-body" name="body" rows="1" required maxlength="1000" autocomplete="off" enterkeyhint="send" placeholder="Nachricht">{{.Draft}}</textarea><button class="yp-send" type="submit">{{icon "send"}}<span class="yp-sr">Senden</span></button><button class="yp-jump" id="yp-jump" type="button" hidden aria-label="Zu den neusten Nachrichten">{{icon "down"}}<span class="yp-unread" id="yp-unread" hidden></span></button></form>
 </main></div>
 <script src="{{.Assets}}/chat-utils.js" defer></script>
 <script src="{{.Assets}}/chat.js" defer></script>
+{{if .CallPath}}<script src="{{.Assets}}/call-utils.js" defer></script>
+<script src="{{.Assets}}/call.js" defer></script>{{end}}
 </body></html>`))
 
 // Message is one message as the reader sees it.
@@ -205,8 +230,12 @@ type Page struct {
 	// PlayHref adds a link to the games with the other participant; empty
 	// means none. Callers set it only while the two may play right now.
 	PlayHref, PlayLabel string
-	LastSeq             uint64
-	Messages            []Message
+	// CallPath switches voice calls on for this conversation: the script
+	// polls and posts there. Callers set it only where calls are possible
+	// at all; every request is authorized again.
+	CallPath string
+	LastSeq  uint64
+	Messages []Message
 	// Threads are the reader's own conversations, including this one. The
 	// caller lists only what it would show the reader on its overview. They
 	// are displayed on wide screens only; empty means no list.

@@ -15,6 +15,7 @@ import (
 
 	"github.com/pblumer/yapuno/internal/appearance"
 	"github.com/pblumer/yapuno/internal/authz"
+	"github.com/pblumer/yapuno/internal/calls"
 	"github.com/pblumer/yapuno/internal/codegames"
 	"github.com/pblumer/yapuno/internal/contacts"
 	"github.com/pblumer/yapuno/internal/devicepairing"
@@ -179,6 +180,13 @@ type securityServer struct {
 	contacts     *contacts.Store
 	messages     *messages.Store
 	guardianChat *guardianchat.Store
+	// calls switches the guardians' call settings on; it needs chatPath.
+	calls        bool
+	callSettings *calls.Settings
+	// clock replaces time.Now for the application when it is set.
+	clock func() time.Time
+	// relay replaces the test relay of calls when it is set.
+	relay *calls.Relay
 	// chess switches chess, practice and ratings on; it needs chatPath.
 	chess    bool
 	settings *play.Settings
@@ -278,6 +286,23 @@ func (s *securityServer) start(withLocks bool) {
 		chat := s.guardianChat
 		s.t.Cleanup(func() { _ = chat.Close() })
 		opt.contacts, opt.messages, opt.guardianChat = s.contacts, s.messages, s.guardianChat
+	}
+	if s.calls {
+		var err error
+		if s.callSettings, err = calls.OpenSettings(filepath.Join(s.root, "calls.json"), s.families, zurich(s.t)); err != nil {
+			s.t.Fatal(err)
+		}
+		relay, err := calls.NewRelay([]string{"turn:relay.example.org:3478?transport=udp"}, []byte(strings.Repeat("s", 32)), 10*time.Minute)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		if s.relay != nil {
+			relay = s.relay
+		}
+		opt.callSettings, opt.relay = s.callSettings, relay
+	}
+	if s.clock != nil {
+		opt.now = s.clock
 	}
 	if s.chess {
 		var err error
