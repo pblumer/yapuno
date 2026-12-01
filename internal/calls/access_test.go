@@ -54,7 +54,7 @@ func TestAccessChecksContactDeviceProfileAndSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	noon := time.Date(2026, 12, 1, 12, 0, 0, 0, loc)
-	if d := access.Check(alexP, ab, noon); !d.OK || d.Peer != bea || d.QuietIn != 8*time.Hour {
+	if d := access.Check(alexP, ab, noon); !d.OK || d.Peer != bea.Participant() || d.QuietIn != 8*time.Hour {
 		t.Fatalf("allowed call: %+v", d)
 	}
 	checks := map[string]func() (undo func()){
@@ -92,8 +92,13 @@ func TestAccessChecksContactDeviceProfileAndSettings(t *testing.T) {
 	if d := access.Check(cleoP, ab, noon); d.OK {
 		t.Fatal("outsider allowed")
 	}
-	if d := access.Check(Principal{Party: alex}, ab, noon); d.OK {
+	if d := access.Check(Principal{Who: alex.Participant()}, ab, noon); d.OK {
 		t.Fatal("no device allowed")
+	}
+	// A guardian is never a party of a contact between children.
+	guardian := authz.Participant{TenantID: "tenant-a", ID: "guardian-a", Kind: authz.ParticipantAdult}
+	if d := access.Check(Principal{Who: guardian, DeviceID: "s"}, ab, noon); d.OK {
+		t.Fatal("guardian allowed into the children's contact")
 	}
 	if d := access.Check(alexP, "unknown", noon); d.OK {
 		t.Fatal("unknown scope allowed")

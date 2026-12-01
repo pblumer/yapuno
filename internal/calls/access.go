@@ -43,7 +43,10 @@ func NewAccess(c Contacts, d Devices, ch Children, s *Settings) (*Access, error)
 
 // Check implements Gate.
 func (x *Access) Check(p Principal, scope string, now time.Time) Decision {
-	self := p.Party
+	if p.Who.Kind != authz.ParticipantChild {
+		return Decision{}
+	}
+	self := contacts.Party{TenantID: p.Who.TenantID, ChildID: p.Who.ID}
 	if scope == "" || self.TenantID == "" || self.ChildID == "" || p.DeviceID == "" {
 		return Decision{}
 	}
@@ -63,7 +66,7 @@ func (x *Access) Check(p Principal, scope string, now time.Time) Decision {
 	if !allowed {
 		return Decision{}
 	}
-	d := Decision{Peer: peer, OK: true}
+	d := Decision{Peer: peer.Participant(), OK: true}
 	for _, c := range []contacts.Party{self, peer} {
 		if in, ok := x.settings.Child(c.TenantID, c.ChildID).Quiet.Until(now, x.settings.loc); ok && (d.QuietIn == 0 || in < d.QuietIn) {
 			d.QuietIn = in

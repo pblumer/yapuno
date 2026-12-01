@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pblumer/yapuno/internal/calls"
+	"github.com/pblumer/yapuno/internal/guardianchat"
 )
 
 func zurich(t *testing.T) *time.Location {
@@ -150,8 +151,19 @@ func TestCallBetweenTwoChildrenThroughTheServer(t *testing.T) {
 	if w := send(alex, alexToken, "https://evil.example", map[string]string{"action": "request"}); w.Code != http.StatusForbidden {
 		t.Fatalf("other origin: %d", w.Code)
 	}
-	if w := s.do(http.MethodPost, chat+"/call", alex, url.Values{"action": {"request"}}); w.Code != http.StatusUnsupportedMediaType {
+	// A plain form cannot carry the CSRF header; with it, form encoding is still refused.
+	if w := s.do(http.MethodPost, chat+"/call", alex, url.Values{"action": {"request"}}); w.Code != http.StatusForbidden {
 		t.Fatalf("form post: %d", w.Code)
+	}
+	formReq := httptest.NewRequest(http.MethodPost, "https://app.example.org"+chat+"/call", strings.NewReader("action=request"))
+	formReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	formReq.Header.Set("Origin", origin)
+	formReq.Header.Set("X-CSRF-Token", alexToken)
+	formReq.AddCookie(alex)
+	formRec := httptest.NewRecorder()
+	s.handler.ServeHTTP(formRec, formReq)
+	if formRec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("form encoding with token: %d", formRec.Code)
 	}
 	anna := s.issue("guardian-a", "tenant-a")
 	if w := s.do(http.MethodGet, chat+"/call", anna, nil); w.Code != http.StatusUnauthorized {
@@ -216,5 +228,99 @@ func TestCallBetweenTwoChildrenThroughTheServer(t *testing.T) {
 	// The other family's guardian page lists Bea only for Bea's guardian.
 	if w := s.do(http.MethodGet, "/family/calls?child_id=child-b", anna, nil); w.Code != http.StatusForbidden {
 		t.Fatalf("Alex's guardian opened Bea's settings: %d", w.Code)
+	}
+}
+
+func TestCallsWithTheOwnGuardianAndBetweenGuardians(t *testing.T) {
+	loc := zurich(t)
+	now := time.Date(2026, 12, 1, 21, 30, 0, 0, loc) // in the children's default quiet time
+	s := newChatServer(t, false)
+	s.calls = true
+	s.clock = func() time.Time { return now }
+	s.start(false)
+	alexDevice, alex := s.device("guardian-a", alexParty)
+	_, bea := s.device("guardian-b", beaParty)
+	anna, bruno := s.issue("guardian-a", "tenant-a"), s.issue("guardian-b", "tenant-b")
+	// Alex has two guardians (guardian-a, guardian-a2): name the one meant.
+	threadOf := func(a guardianchat.Actor, kind guardianchat.Kind, peer string) string {
+		for _, th := range s.guardianChat.Threads(a) {
+			if th.Kind == kind && th.Peer.ID == peer {
+				return th.ID
+			}
+		}
+		t.Fatalf("no %v thread with %s", kind, peer)
+		return ""
+	}
+	family := threadOf(guardianchat.Child("tenant-a", "child-a", alexDevice), guardianchat.Family, "guardian-a")
+	parents := threadOf(guardianchat.Guardian("tenant-a", "guardian-a"), guardianchat.Parents, "guardian-b")
+	tokenOf := func(page string, cookie *http.Cookie) string {
+		m := dataCSRF.FindStringSubmatch(s.do(http.MethodGet, page, cookie, nil).Body.String())
+		if m == nil {
+			t.Fatalf("no token on %s", page)
+		}
+		return m[1]
+	}
+	post := func(path string, cookie *http.Cookie, token string, body any) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(body)
+		r := httptest.NewRequest(http.MethodPost, "https://app.example.org"+path, bytes.NewReader(b))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", "https://app.example.org")
+		r.Header.Set("X-CSRF-Token", token)
+		r.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		s.handler.ServeHTTP(w, r)
+		return w
+	}
+	read := func(w *httptest.ResponseRecorder) callReply {
+		t.Helper()
+		var out callReply
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			t.Fatalf("call answer %d %s", w.Code, w.Body.String())
+		}
+		return out
+	}
+	childPath, guardianPath := "/child/chat/"+family, "/family/chat/"+family
+	if body := s.do(http.MethodGet, childPath, alex, nil).Body.String(); !strings.Contains(body, `data-call="`+childPath+`/call"`) {
+		t.Fatal("the child's chat with its guardian offers no call")
+	}
+	if body := s.do(http.MethodGet, guardianPath, anna, nil).Body.String(); !strings.Contains(body, `data-call="`+guardianPath+`/call"`) {
+		t.Fatal("the guardian's chat with the own child offers no call")
+	}
+	// Quiet time does not apply to the own guardian; the child calls at 21:30.
+	v := read(post(childPath+"/call", alex, tokenOf(childPath, alex), map[string]string{"action": "request"}))
+	if v.Call == nil || v.Call.State != "ringing" {
+		t.Fatalf("child calls guardian: %+v", v)
+	}
+	id := v.Call.ID
+	annaToken := tokenOf(guardianPath, anna)
+	if v := read(s.do(http.MethodGet, guardianPath+"/call", anna, nil)); v.Call == nil || v.Call.Mine || v.Call.State != "ringing" {
+		t.Fatalf("guardian sees: %+v", v.Call)
+	}
+	read(post(guardianPath+"/call", anna, annaToken, map[string]string{"action": "accept", "call": id}))
+	// Alex is now busy: Bea cannot call Alex (it is quiet time anyway), and
+	// Bruno sees Anna as busy in the parents' conversation.
+	if v := read(s.do(http.MethodGet, "/family/chat/"+parents+"/call", bruno, nil)); v.CanCall {
+		t.Fatal("busy guardian offered as callable")
+	}
+	// Bruno cannot read or act in Anna's conversation with her child.
+	if w := s.do(http.MethodGet, guardianPath+"/call", bruno, nil); w.Code != http.StatusForbidden {
+		t.Fatalf("other guardian reads the family call: %d", w.Code)
+	}
+	if w := s.do(http.MethodGet, childPath+"/call", bea, nil); w.Code != http.StatusForbidden {
+		t.Fatalf("other child reads the family call: %d", w.Code)
+	}
+	read(post(guardianPath+"/call", anna, annaToken, map[string]string{"action": "hangup", "call": id}))
+	// Between guardians.
+	brunoToken := tokenOf("/family/chat/"+parents, bruno)
+	v = read(post("/family/chat/"+parents+"/call", bruno, brunoToken, map[string]string{"action": "request"}))
+	if v.Call == nil || v.Call.State != "ringing" || v.Relay == nil {
+		t.Fatalf("guardian calls guardian: %+v", v)
+	}
+	if v := read(s.do(http.MethodGet, "/family/chat/"+parents+"/call", anna, nil)); v.Call == nil || v.Call.State != "ringing" || v.Call.Mine {
+		t.Fatalf("Anna sees: %+v", v.Call)
+	}
+	// A child never reaches the guardians' conversation.
+	if w := s.do(http.MethodGet, "/child/chat/"+parents+"/call", alex, nil); w.Code != http.StatusForbidden {
+		t.Fatalf("child reads the guardians' call: %d", w.Code)
 	}
 }

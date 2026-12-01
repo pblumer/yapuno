@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/pblumer/yapuno/internal/calls"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -35,6 +36,8 @@ type chatWorld struct {
 	*contactWorld
 	chat *guardianchat.Store
 	link string
+	// board is the switchboard of callPagesFor.
+	board *calls.Switchboard
 }
 
 // newChatWorld connects Alex (family a) and Bea (family b); family c stays apart.

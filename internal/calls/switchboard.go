@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pblumer/yapuno/internal/contacts"
+	"github.com/pblumer/yapuno/internal/authz"
 )
 
 var (
@@ -31,16 +31,18 @@ const (
 	keepEnded = 60 * time.Second
 )
 
-// Principal is a child on one device, made from a verified session only.
+// Principal is who acts: a child on one device, or a guardian in one
+// session. It is made from a verified session only. DeviceID binds a call to
+// the device or session that requested or accepted it.
 type Principal struct {
-	Party    contacts.Party
+	Who      authz.Participant
 	DeviceID string
 }
 
 // Decision is the current access decision for one principal in one scope.
 type Decision struct {
 	// Peer is the other participant of the scope.
-	Peer contacts.Party
+	Peer authz.Participant
 	// OK says the two may talk right now.
 	OK bool
 	// QuietIn is how long until a quiet time of either child begins, if
@@ -49,7 +51,8 @@ type Decision struct {
 }
 
 // Gate decides from current state, at the moment of every call, whether a
-// principal may call in a scope (a contact between two children).
+// principal may call in a scope: a contact between two children, or a
+// conversation of a guardian with their own child or with another guardian.
 type Gate interface {
 	Check(p Principal, scope string, now time.Time) Decision
 }
@@ -119,7 +122,7 @@ type View struct {
 
 type call struct {
 	id, scope                    string
-	caller, callee               contacts.Party
+	caller, callee               authz.Participant
 	callerDevice, calleeDevice   string
 	state, reason                string
 	created, accepted, connected time.Time
@@ -129,7 +132,7 @@ type call struct {
 
 func (c *call) live() bool { return c.state != Ended }
 
-func (c *call) has(p contacts.Party) bool { return c.caller == p || c.callee == p }
+func (c *call) has(p authz.Participant) bool { return c.caller == p || c.callee == p }
 
 func (c *call) end(reason string, now time.Time) {
 	if !c.live() {
@@ -188,7 +191,7 @@ func (b *Switchboard) sweep(now time.Time) {
 	}
 }
 
-func (b *Switchboard) busy(p contacts.Party) bool {
+func (b *Switchboard) busy(p authz.Participant) bool {
 	for _, c := range b.calls {
 		if c.live() && c.has(p) {
 			return true
@@ -205,7 +208,7 @@ func (b *Switchboard) enter(p Principal, scope string) (Decision, time.Time, err
 	b.mu.Lock()
 	b.sweep(now)
 	if !d.OK {
-		if c := b.calls[scope]; c != nil && c.has(p.Party) {
+		if c := b.calls[scope]; c != nil && c.has(p.Who) {
 			c.end(ReasonEnded, now)
 		}
 		b.mu.Unlock()
@@ -217,14 +220,14 @@ func (b *Switchboard) enter(p Principal, scope string) (Decision, time.Time, err
 func (b *Switchboard) view(p Principal, scope string, d Decision, now time.Time) View {
 	v := View{}
 	c := b.calls[scope]
-	if c != nil && !c.has(p.Party) {
+	if c != nil && !c.has(p.Who) {
 		c = nil
 	}
-	v.CanCall = (c == nil || !c.live()) && !b.busy(p.Party) && !b.busy(d.Peer) && len(b.requests[scope]) < MaxRequestsPerHour
+	v.CanCall = (c == nil || !c.live()) && !b.busy(p.Who) && !b.busy(d.Peer) && len(b.requests[scope]) < MaxRequestsPerHour
 	if c == nil {
 		return v
 	}
-	cv := &CallView{ID: c.id, State: c.state, Mine: c.caller == p.Party, Reason: c.reason}
+	cv := &CallView{ID: c.id, State: c.state, Mine: c.caller == p.Who, Reason: c.reason}
 	device := c.callerDevice
 	if !cv.Mine {
 		device = c.calleeDevice
@@ -271,7 +274,7 @@ func (b *Switchboard) Act(p Principal, scope string, a Action) (View, error) {
 	defer b.mu.Unlock()
 	c := b.calls[scope]
 	if a.Kind == Request {
-		if c != nil && c.live() || b.busy(p.Party) || b.busy(d.Peer) {
+		if c != nil && c.live() || b.busy(p.Who) || b.busy(d.Peer) {
 			return View{}, ErrBusy
 		}
 		if len(b.requests[scope]) >= MaxRequestsPerHour {
@@ -281,14 +284,14 @@ func (b *Switchboard) Act(p Principal, scope string, a Action) (View, error) {
 		if err != nil {
 			return View{}, err
 		}
-		b.calls[scope] = &call{id: id, scope: scope, caller: p.Party, callee: d.Peer, callerDevice: p.DeviceID, state: Ringing, created: now}
+		b.calls[scope] = &call{id: id, scope: scope, caller: p.Who, callee: d.Peer, callerDevice: p.DeviceID, state: Ringing, created: now}
 		b.requests[scope] = append(b.requests[scope], now)
 		return b.view(p, scope, d, now), nil
 	}
-	if c == nil || !c.live() || c.id != a.Call || !c.has(p.Party) {
+	if c == nil || !c.live() || c.id != a.Call || !c.has(p.Who) {
 		return View{}, ErrNotNow
 	}
-	caller, callee := c.caller == p.Party, c.callee == p.Party
+	caller, callee := c.caller == p.Who, c.callee == p.Who
 	switch a.Kind {
 	case Accept:
 		if !callee || c.state != Ringing {

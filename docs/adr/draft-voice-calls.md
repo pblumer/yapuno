@@ -1,7 +1,7 @@
 # ADR-DRAFT: Voice calls from every chat and during live games
 
 - **Status:** Accepted by the maintainer and product owner on 2026-12-01 (see [approval record](APPROVALS.md)); not independently reviewed
-- **Implementation:** First part on a branch (pending review): guardian switch and quiet times, and calls between two children from their chat through a TURN relay; see [calls preview](../planning/calls-preview.md). Calls with the own guardian, between guardians and during live games, the push notice, the call log and call reports are not implemented. The game pages already update in place ([updates without reloading](../planning/chess-preview.md#updates-without-reloading)).
+- **Implementation:** On a branch (pending review): guardian switch and quiet times, and calls from every chat (two children, a child and its own guardian, guardians of connected families) through a TURN relay, on one switchboard; see [calls preview](../planning/calls-preview.md). Calls during live games, the push notice, the call log and call reports are not implemented. The game pages already update in place ([updates without reloading](../planning/chess-preview.md#updates-without-reloading)).
 - **Date:** 2026-12-01
 - **Deciders:** maintainers; child-safety, privacy, security and accessibility review required before any implementation reaches a child
 
@@ -141,7 +141,7 @@ Chosen options (if approved): **calls from every chat and in live games; opt-out
 
 ## Not decided here
 - Quiet times per weekday, school times and holidays; a per-family time zone.
-- **Operation of the relay:** it runs at yapuno.app (product owner decision of 2026-12-01). Ports, TLS for `turns:`, log retention and monitoring are set in the infrastructure repository and still need a privacy review.
+- **Operation of the relay:** it runs at turn.yapuno.app, a CNAME of the application server (product owner decisions of 2026-12-01; the apex yapuno.app cannot hold a CNAME and stays free). Ports, TLS for `turns:`, log retention and monitoring are set in the infrastructure repository and still need a privacy review.
 - **Block and report between adults** and in the family chat; today an adult cannot stop calls from another adult of a connected family other than by asking a guardian to end the children's contact.
 - Push for guardians, so that guardians can be reached when the page is closed.
 - A shell that keeps a call while moving between chat and game, and a content-free call line in the chat.
