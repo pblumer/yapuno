@@ -34,6 +34,6 @@ Status: **initial design**, not production-ready. GitHub issues are the delivery
 - **CC1 — private class communities**: guardian-organized opt-in class rooms with separately approved children, announcements and guardian spaces; no school verification claim.
 - **CC2 — official schools**: verified school/staff roles, institutional governance and legal/privacy gates; explicitly later than CC1.
 
-Dependencies: #2–#5, #7 and #8; no real child pilot before the independent safety gate. **Voice calls** from every chat (child and child, child and own guardian, guardians of connected families) and during live games: proposed, not implemented; opt-out per child for calls between children, audio only through a TURN relay ([draft ADR](docs/adr/draft-voice-calls.md)). Other future options: stickers, voice snippets, moderated media, age-adaptive themes. No advertising, public profiles or engagement feeds.
+Dependencies: #2–#5, #7 and #8; no real child pilot before the independent safety gate. **Voice calls** from every chat (child and child, child and own guardian, guardians of connected families) and during live games: proposed, not implemented; opt-out per child for calls between children with guardian-set quiet times (default 20:00 to 07:00), audio only through a TURN relay ([draft ADR](docs/adr/draft-voice-calls.md)). Other future options: stickers, voice snippets, moderated media, age-adaptive themes. No advertising, public profiles or engagement feeds.
 
 **No actual child users until the pilot-readiness gate passes.**

@@ -11,6 +11,7 @@ The product owner asked that people who may write to each other in Yapuno can al
 - A call can be started **from every chat**: between two children with an approved contact, between a child and its own guardian, and between guardians of connected families ([guardian chat](draft-guardian-chat.md)).
 - A call can also be started **during a running live game** (chess, four in a row) on the game page, between two children and in family games between a child and its own guardian.
 - Calls between children are controlled by their guardians with a switch per child that is **on by default (opt-out)**, like the games.
+- Guardians set **quiet times** per child in which the child cannot be called by other children; the default is **20:00 to 07:00**.
 - This draft comes first; nothing is implemented before review.
 
 What exists today and matters here:
@@ -44,7 +45,11 @@ Voice is different from everything before it: it is free, spoken content in real
 3. **Calls between a child and its own guardian** (proposed): always possible while the family chat is; the children's switch does not apply. A guardian is responsible for the child anyway, and a call home is the case that most needs to work. The alternative, applying the switch here too, would let a guardian switch off calls from the other guardian, which is a family-law question this product cannot decide.
 4. **Calls between guardians of connected families** (proposed): possible while their chat is, without a switch. They are adults; the gap that adults cannot block each other in chat applies to calls as well and is listed as open.
 
-### Ringing
+### Quiet times
+1. **One daily quiet time per child, set by its guardians, default 20:00 to 07:00, for calls with other children** (product owner decision on the window and the default; the rest is proposed). Simple to understand and to show; applies without any guardian action.
+2. Different times per weekday (school days, weekends, holidays). More precise; more settings and more to explain. Left for later; the data shape below allows it.
+3. No quiet time unless a guardian sets one. Rejected: with opt-out, a child of a family that never opened the settings could be called at night.
+
 1. **The call request is shown on the open chat or game page; a child whose device has push on also gets a content-free notice** (proposed). The request waits a short time (placeholder: 45 seconds) and then ends as missed. Guardians have no push yet and are reached only with the page open.
 2. Ringing on the lock screen like a phone. Needs a native app with CallKit (iOS) or ConnectionService (Android) and its own ADR. Not possible in a browser.
 3. No notice at all outside the page. Simplest, but a call from a chat would then reach almost nobody.
@@ -68,7 +73,7 @@ Voice is different from everything before it: it is free, spoken content in real
 2. A persistent shell that keeps the call while the child moves between chat and game. Better experience; a larger change of the page structure. Left for later.
 
 ## Proposed decision outcome
-Chosen options (if approved): **calls from every chat and in live games; opt-out per child for calls between children, no switch for calls with the own guardian or between guardians; in-page ringing plus a content-free push for children; audio only through a TURN relay with short-lived credentials; signalling over authenticated polling; the call ends when its page is left.**
+Chosen options (if approved): **calls from every chat and in live games; opt-out per child for calls between children with a daily quiet time, default 20:00 to 07:00; no switch and no quiet time for calls with the own guardian or between guardians; in-page ringing plus a content-free push for children; audio only through a TURN relay with short-lived credentials; signalling over authenticated polling; the call ends when its page is left.**
 
 ### Who may call whom
 - A call belongs to exactly one existing relationship and is authorized with that relationship's predicate, extended by a call predicate:
@@ -76,6 +81,7 @@ Chosen options (if approved): **calls from every chat and in live games; opt-out
   - a child and its own guardian: `authz.CanUseFamilyChat`;
   - guardians of connected families: `authz.CanUseParentsChat`.
 - A call started on a game page additionally requires the game predicate (`authz.CanPlayGame` or `authz.CanPlayFamilyGame`) and a running live game; it ends with the game.
+- `authz.CanCall` also requires that **neither child is in its quiet time** at the server's current time (see *Quiet times* below).
 - The children's switch is stored like the game switches (only "off" decisions) and changed by a guardian whose current grant includes contact approval. Switching it off ends running calls of that child with other children at the next poll.
 - Every signalling request, credential request and state poll checks the predicate again. Unknown or foreign conversations get the same "not allowed" answer.
 
@@ -84,8 +90,17 @@ Chosen options (if approved): **calls from every chat and in live games; opt-out
 - The browser asks for the microphone only after the tap. The page always shows whether the own microphone is on and whether the other side is connected, and offers "Stumm" and "Auflegen" as 44 px targets.
 - A call ends when either side hangs up or leaves the page, when the relationship's predicate stops holding, when its game ends, and at the latest after a fixed maximum (placeholder: 60 minutes).
 - At most one call per person at a time. At most 5 call requests per pair and hour (placeholder), so that repeated calling cannot be used to pester. A declined or missed request tells the caller only "Gerade nicht erreichbar".
-- **Not decided here, but needed before children use it:** times at which children cannot be called (night, school), see *Not decided here*.
 - The server keeps only the current call state in memory. A separate, content-free call log records pair, start and end (server times) so that a report can refer to a call; it is deleted after 30 days and with the relationship or profile. Whether the chat shows a line such as "Anruf, 12 Min." is left open.
+
+### Quiet times
+- Each child has one daily window without calls from other children. **Default 20:00 to 07:00**; it applies to every child until a guardian changes it. A window may cross midnight. Only windows that differ from the default are stored, per child (tenant and child id, start and end as minutes of the day), and are deleted with the profile.
+- A guardian whose current grant includes contact approval may change the window or switch the quiet time off for that child ("Keine Ruhezeit"); any such guardian may change it, the most recent decision applies, as with the game switches. The child sees its quiet time but cannot change it.
+- A call between two children needs **both** children outside their quiet times. During a quiet time the call button is not offered on either side; a request sent anyway is refused like any other request that is not allowed, and no push notice is sent.
+- A running call ends when the quiet time of either child begins. Both sides see "In 5 Minuten beginnt die Ruhezeit. Dann endet der Anruf." five minutes before (placeholder).
+- Calls between a child and its own guardians are not affected (proposed): the guardians set the quiet time and decide themselves whether to call. Calls between guardians are not affected.
+- **Time zone:** there is no per-family time zone yet. Until one exists, quiet times are evaluated in one server-wide IANA time zone (`YAPUNO_TIME_ZONE`, default `Europe/Zurich`), with daylight saving time from the standard library's time zone database, embedded with `time/tzdata` so that the server does not depend on the host's files. A family abroad therefore sees quiet times in Swiss time; the guardian page says which time zone applies.
+- On the day daylight saving time begins, a window boundary in the skipped hour takes effect at the first valid minute after it; on the day it ends, a boundary in the repeated hour takes effect at its first occurrence. Tests cover both days.
+- The server's clock decides; a device's clock is never used.
 
 ### Signalling
 - `POST` endpoints for request, accept, decline, offer, answer and hang-up next to the chat and the game; the state responses of chat and game gain a call field. All take the CSRF token and the authenticated session like the existing actions.
@@ -118,12 +133,14 @@ Chosen options (if approved): **calls from every chat and in live games; opt-out
 
 ### Guardian page
 - The switch "Telefonieren mit anderen Kindern" sits beside the game switches with one sentence: whom the child can call, that the child decides about every call, that nothing is recorded and guardians cannot listen, and that calls with the own parents are not affected.
+- Below it, "Ruhezeit: keine Anrufe von anderen Kindern" with two time fields (start, end; 24-hour format, steps of 15 minutes), preset to 20:00 and 07:00, and a choice "Keine Ruhezeit". The page states the time zone. The fields are native time inputs with labels, usable by touch, keyboard and screen readers, and accept typed times where a browser shows no picker.
 
 ### Configuration
+- `YAPUNO_TIME_ZONE` (IANA name, default `Europe/Zurich`; an unknown name prevents start).
 - `YAPUNO_TURN_URLS` (the relay's `turns:`/`turn:` URLs), `YAPUNO_TURN_SECRET_FILE` (private file with the shared secret, refused at start if readable by others, a symbolic link or empty). Without both, calls are off for everyone and no call controls are shown.
 
 ## Not decided here
-- **Call times for children:** whether guardians set times without calls (night, school) and what the default is. With calls from every chat this is needed before any child uses the feature.
+- Quiet times per weekday, school times and holidays; a per-family time zone.
 - **Operation of the relay:** where it runs, which public UDP and TCP ports it needs, TLS for `turns:` and its monitoring.
 - **Block and report between adults** and in the family chat; today an adult cannot stop calls from another adult of a connected family other than by asking a guardian to end the children's contact.
 - Push for guardians, so that guardians can be reached when the page is closed.
@@ -135,7 +152,8 @@ Chosen options (if approved): **calls from every chat and in live games; opt-out
 - Positive: everyone who may write to each other can talk without a native app or phone numbers; no new reachability; every call needs the called side to accept; nobody learns the other's network address; nothing is recorded; every step uses the existing predicates; no new Go dependency.
 - Negative / accepted trade-offs:
   - **A call leaves no evidence.** A report can say that a call happened, not what was said. Bullying or pressure in a call can be reported only as the child's account. This is the main cost of the feature and it is accepted with opt-out by the product owner.
-  - **Opt-out with calls from every chat:** children of families who never looked at the settings can be called by approved contacts whenever no call-time rule exists. Guardians learn of it from the family page or from their child.
+  - **Opt-out with calls from every chat:** children of families who never looked at the settings can be called by approved contacts outside the default quiet time (07:00 to 20:00). Guardians learn of it from the family page or from their child.
+  - The default quiet time is the same every day and is evaluated in Swiss time until a per-family time zone exists; school hours are not covered.
   - **Adults cannot block each other.** A guardian who no longer wants calls from the other family has no direct means.
   - Reachability in the browser is limited: no lock-screen ringing, guardians only with the page open, children only with push on (best effort).
   - A new public infrastructure component (the relay) with its own attack surface, updates and logs; all media passes through it, roughly 100 to 200 kbit/s per call (estimate, not measured).
@@ -146,6 +164,7 @@ Chosen options (if approved): **calls from every chat and in live games; opt-out
   - Privacy review of relay logs and the call log (#7).
   - Real-device evidence on a recent iPhone (Safari and Home Screen app) and Android phones (Chrome): microphone permission, echo, audio route, locked screen, app switch, poor networks, headsets, VoiceOver and TalkBack.
   - Verification of credential expiry behaviour in the chosen relay.
+  - Whether 20:00 to 07:00 fits as default for all ages from about 5 to 16, or should depend on age.
   - Whether the placeholders (45-second ringing, 60 minutes, 5 requests per hour, 10-minute credentials, 16 KiB, 30-day call log) fit.
 
 ## Links
