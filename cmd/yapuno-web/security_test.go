@@ -15,6 +15,7 @@ import (
 
 	"github.com/pblumer/yapuno/internal/appearance"
 	"github.com/pblumer/yapuno/internal/authz"
+	"github.com/pblumer/yapuno/internal/calls"
 	"github.com/pblumer/yapuno/internal/codegames"
 	"github.com/pblumer/yapuno/internal/contacts"
 	"github.com/pblumer/yapuno/internal/devicepairing"
@@ -179,6 +180,9 @@ type securityServer struct {
 	contacts     *contacts.Store
 	messages     *messages.Store
 	guardianChat *guardianchat.Store
+	// calls switches the guardians' call settings on; it needs chatPath.
+	calls        bool
+	callSettings *calls.Settings
 	// chess switches chess, practice and ratings on; it needs chatPath.
 	chess    bool
 	settings *play.Settings
@@ -278,6 +282,13 @@ func (s *securityServer) start(withLocks bool) {
 		chat := s.guardianChat
 		s.t.Cleanup(func() { _ = chat.Close() })
 		opt.contacts, opt.messages, opt.guardianChat = s.contacts, s.messages, s.guardianChat
+	}
+	if s.calls {
+		var err error
+		if s.callSettings, err = calls.OpenSettings(filepath.Join(s.root, "calls.json"), s.families, zurich(s.t)); err != nil {
+			s.t.Fatal(err)
+		}
+		opt.callSettings = s.callSettings
 	}
 	if s.chess {
 		var err error

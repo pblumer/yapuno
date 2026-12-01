@@ -33,12 +33,13 @@ var homePage = template.Must(template.New("home").Parse(`<!doctype html><html la
 {{if .Alert}}<p class="yp-alert" role="alert">{{.Alert}}</p>{{end}}
 {{if .Notice}}<p class="yp-status" role="status">{{.Notice}}</p>{{end}}
 {{range .Children}}<section aria-labelledby="yp-child-{{.N}}"><h2 id="yp-child-{{.N}}">{{.Name}}</h2>
-{{if or .Devices .Contacts .Chat .Games .Play}}<ul class="yp-rows">
+{{if or .Devices .Contacts .Chat .Games .Calls .Play}}<ul class="yp-rows">
 {{if .Devices}}<li><a href="/family/devices?child_id={{.ID}}"><span>Geräte von {{.Name}}<small>Handy oder Tablet verbinden und verwalten</small></span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}
 {{if .Contacts}}<li><a href="/family/contacts?child_id={{.ID}}"><span>Kontakte von {{.Name}}<small>{{if .Reports}}{{.Reports}}{{else}}Mit Kindern anderer Familien verbinden{{end}}</small></span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}
 {{if .Chat}}<li><a href="/family/chat/{{.Chat}}"><span>Mit {{.Name}} schreiben</span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}
 {{if .Play}}<li><a href="/family/together/{{.ID}}"><span>Mit {{.Name}} spielen<small>{{.PlayNote}}</small></span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}
 {{if .Games}}<li><a href="/family/games?child_id={{.ID}}"><span>Spiele von {{.Name}}<small>Schach, Vier gewinnt und Codeknacker erlauben oder nicht</small></span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}
+{{if .Calls}}<li><a href="/family/calls?child_id={{.ID}}"><span>Telefonieren von {{.Name}}<small>Anrufe mit anderen Kindern und Ruhezeit</small></span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}
 {{if .Devices}}<li><a href="/family/devices/lost?child_id={{.ID}}"><span>Gerät von {{.Name}} verloren?</span><span class="yp-go" aria-hidden="true">›</span></a></li>{{end}}
 </ul>{{end}}{{if not (or .Devices .Contacts)}}<p class="yp-muted">{{if .Full}}Geräte und Kontakte sind auf dieser Installation nicht eingeschaltet.{{else}}Für dieses Profil hast du keine Verwaltungsrechte.{{end}}</p>{{end}}
 {{if .Full}}<details><summary>Namen ändern</summary><form method="post" action="/family/rename"><input type="hidden" name="csrf_token" value="{{$.CSRF}}"><input type="hidden" name="child_id" value="{{.ID}}"><label class="yp-field" for="yp-name-{{.N}}">Neuer Name für {{.Name}}</label><input type="text" id="yp-name-{{.N}}" name="name" value="{{.Name}}" required maxlength="40" autocomplete="off"><button class="yp-secondary" type="submit">Speichern</button></form></details>{{end}}
@@ -115,6 +116,7 @@ type homeChild struct {
 	Contacts bool
 	Full     bool
 	Games    bool
+	Calls    bool
 	// Play says the guardian may play at least one game with this child
 	// right now; PlayNote says what waits first, or which games there are.
 	Play     bool
@@ -168,6 +170,7 @@ func (h *handler) view(w http.ResponseWriter, r *http.Request) {
 			Contacts: h.contactsEnabled && c.Permissions.ApproveContacts,
 			Full:     c.Permissions.ManageDevices && c.Permissions.ApproveContacts,
 			Games:    h.gamesEnabled && c.Permissions.ApproveContacts,
+			Calls:    h.callsEnabled && c.Permissions.ApproveContacts,
 			Play:     len(played) > 0,
 			PlayNote: togetherNote(played),
 			Chat:     chats[c.ID], Reports: reports[c.ID]})
