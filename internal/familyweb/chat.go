@@ -1,7 +1,9 @@
 package familyweb
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/pblumer/yapuno/internal/appearance"
 	"github.com/pblumer/yapuno/internal/authz"
+	"github.com/pblumer/yapuno/internal/calls"
 	"github.com/pblumer/yapuno/internal/chatpage"
 	"github.com/pblumer/yapuno/internal/guardianchat"
 	"github.com/pblumer/yapuno/internal/guardiannames"
@@ -82,10 +85,21 @@ func NewChatPagesWithBoardGames(auth Authenticator, chat GuardianChat, names Chi
 // NewChatPagesWithAllGames also links to the code-breaking game (code).
 // Any store may be nil.
 func NewChatPagesWithAllGames(auth Authenticator, chat GuardianChat, names ChildNames, guardians GuardianNames, looks AppearanceStore, games, fours FamilyGames, code FamilyCodeDuels) (http.Handler, error) {
+	return NewChatPagesWithCalls(auth, chat, names, guardians, looks, games, fours, code, chatpage.CallAPI{})
+}
+
+// NewChatPagesWithCalls also offers voice calls in every conversation of the
+// guardian: with their own children and with guardians of connected
+// families. The board must authorize every step from current state, as the
+// chat does. A zero CallAPI offers no calls.
+func NewChatPagesWithCalls(auth Authenticator, chat GuardianChat, names ChildNames, guardians GuardianNames, looks AppearanceStore, games, fours FamilyGames, code FamilyCodeDuels, callAPI chatpage.CallAPI) (http.Handler, error) {
 	if auth == nil || chat == nil || names == nil {
 		return nil, errors.New("authenticator, chat store and child names are required")
 	}
-	h := &chatHandler{auth: auth, chat: chat, names: names, guardians: guardians, looks: looks, games: games, fours: fours, code: code}
+	if (callAPI.Board != nil) != (callAPI.Relay != nil) {
+		return nil, errors.New("calls need a switchboard and a relay")
+	}
+	h := &chatHandler{auth: auth, chat: chat, names: names, guardians: guardians, looks: looks, games: games, fours: fours, code: code, calls: callAPI}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /family/chat", h.inbox)
 	mux.HandleFunc("GET /family/chat.js", chatAsset(chatpage.JS))
@@ -94,6 +108,12 @@ func NewChatPagesWithAllGames(auth Authenticator, chat GuardianChat, names Child
 	mux.HandleFunc("POST /family/chat/{id}/send", h.sendForm)
 	mux.HandleFunc("GET /family/chat/{id}/messages", h.historyJSON)
 	mux.HandleFunc("POST /family/chat/{id}/messages", h.sendJSON)
+	if callAPI.Enabled() {
+		mux.HandleFunc("GET /family/call.js", chatAsset(chatpage.CallJS))
+		mux.HandleFunc("GET /family/call-utils.js", chatAsset(chatpage.CallUtilsJS))
+		mux.HandleFunc("GET /family/chat/{id}/call", h.callState)
+		mux.HandleFunc("POST /family/chat/{id}/call", h.callAct)
+	}
 	return mux, nil
 }
 
@@ -103,9 +123,10 @@ type chatHandler struct {
 	names     ChildNames
 	guardians GuardianNames // nil: guardians have no names
 	looks     AppearanceStore
-	games     FamilyGames     // nil: no chess link
-	fours     FamilyGames     // nil: no link to four in a row
-	code      FamilyCodeDuels // nil: no link to the code-breaking game
+	games     FamilyGames      // nil: no chess link
+	fours     FamilyGames      // nil: no link to four in a row
+	code      FamilyCodeDuels  // nil: no link to the code-breaking game
+	calls     chatpage.CallAPI // zero: no calls
 }
 
 // scriptHeaders is headers for the one page that runs the first-party chat
@@ -285,6 +306,10 @@ func (h *chatHandler) render(w http.ResponseWriter, r *http.Request, p Session, 
 		page.LastSeq = m.Seq
 	}
 	scriptHeaders(w)
+	if h.calls.Enabled() {
+		page.CallPath = "/family/chat/" + id + "/call"
+		w.Header().Set("Permissions-Policy", "microphone=(self), camera=(), geolocation=()")
+	}
 	if err := chatpage.Render(w, status, page); err != nil {
 		http.Error(w, "Unable to display chat", http.StatusInternalServerError)
 	}
@@ -478,4 +503,41 @@ func (h *chatHandler) historyJSON(w http.ResponseWriter, r *http.Request) {
 		out = append(out, chatpage.NewWireMessage(m.Seq, m.From == self, m.Body, m.At))
 	}
 	chatpage.WriteJSON(w, http.StatusOK, map[string][]chatpage.WireMessage{"messages": out})
+}
+
+// callPrincipal is the guardian of the session. A guardian has no paired
+// device; the call is bound to the session instead, by a digest of its CSRF
+// token, which never leaves the server.
+func callPrincipal(p Session) calls.Principal {
+	sum := sha256.Sum256([]byte("yapuno-call-session-v1\x00" + p.CSRFToken))
+	return calls.Principal{Who: authz.Participant{TenantID: p.TenantID, ID: p.GuardianID, Kind: authz.ParticipantAdult},
+		DeviceID: hex.EncodeToString(sum[:16])}
+}
+
+// callState answers the chat page's poll.
+func (h *chatHandler) callState(w http.ResponseWriter, r *http.Request) {
+	p, id, ok := h.apiSession(w, r)
+	if !ok {
+		return
+	}
+	h.calls.State(w, callPrincipal(p), id)
+}
+
+// callAct performs one step of a call: the exact origin and the session's
+// CSRF token in a header.
+func (h *chatHandler) callAct(w http.ResponseWriter, r *http.Request) {
+	p, id, ok := h.apiSession(w, r)
+	if !ok {
+		return
+	}
+	if !sameorigin.Request(r) {
+		chatpage.JSONError(w, http.StatusForbidden, "origin")
+		return
+	}
+	token := r.Header.Get("X-CSRF-Token")
+	if len(token) != len(p.CSRFToken) || subtle.ConstantTimeCompare([]byte(token), []byte(p.CSRFToken)) != 1 {
+		chatpage.JSONError(w, http.StatusForbidden, "csrf")
+		return
+	}
+	h.calls.Act(w, r, callPrincipal(p), id)
 }

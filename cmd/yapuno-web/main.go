@@ -24,6 +24,7 @@ import (
 	"github.com/pblumer/yapuno/internal/appearance"
 	"github.com/pblumer/yapuno/internal/authz"
 	"github.com/pblumer/yapuno/internal/calls"
+	"github.com/pblumer/yapuno/internal/chatpage"
 	"github.com/pblumer/yapuno/internal/childsession"
 	"github.com/pblumer/yapuno/internal/childweb"
 	"github.com/pblumer/yapuno/internal/codegames"
@@ -641,11 +642,28 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 	if (opt.callSettings == nil) != (opt.relay == nil) {
 		return nil, errors.New("call settings and the relay go together")
 	}
+	// One switchboard for every call, so that nobody is in two calls: between
+	// two children of a contact (switch and quiet times), and in the
+	// guardians' conversations (with the own child, between guardians).
+	var callAPI chatpage.CallAPI
 	if opt.callSettings != nil {
 		if opt.messages == nil || opt.contacts == nil || opt.pairing == nil {
 			return nil, errors.New("calls require the children's chat")
 		}
 		familyOptions.CallPages = true
+		access, err := calls.NewAccess(opt.contacts, opt.pairing, store, opt.callSettings)
+		if err != nil {
+			return nil, err
+		}
+		gates := calls.Gates{access}
+		if opt.guardianChat != nil {
+			gates = append(gates, guardianCallGate(opt.guardianChat))
+		}
+		board, err := calls.NewSwitchboard(gates, now)
+		if err != nil {
+			return nil, err
+		}
+		callAPI = chatpage.CallAPI{Board: board, Relay: opt.relay, Now: now}
 	}
 	if opt.games != nil {
 		if opt.play == nil || opt.contacts == nil || opt.pairing == nil {
@@ -805,11 +823,11 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 		if familyOptions.FamilyCode != nil {
 			chatCode = opt.code
 		}
-		chatRoutes, err := familyweb.NewChatPagesWithAllGames(auth, guardianChat, store, chosenNames, looks, chatGames, chatFours, chatCode)
+		chatRoutes, err := familyweb.NewChatPagesWithCalls(auth, guardianChat, store, chosenNames, looks, chatGames, chatFours, chatCode, callAPI)
 		if err != nil {
 			return nil, err
 		}
-		for _, pattern := range []string{"/family/chat", "/family/chat/", "/family/chat.js", "/family/chat-utils.js"} {
+		for _, pattern := range []string{"/family/chat", "/family/chat/", "/family/chat.js", "/family/chat-utils.js", "/family/call.js", "/family/call-utils.js"} {
 			mux.Handle(pattern, chatRoutes)
 		}
 	}
@@ -935,16 +953,8 @@ func newApp(origin string, store *familystore.Store, directory *guardiandirector
 		if opt.fours != nil {
 			childOptions.Fours = opt.fours
 		}
-		if opt.callSettings != nil {
-			access, err := calls.NewAccess(opt.contacts, opt.pairing, store, opt.callSettings)
-			if err != nil {
-				return nil, err
-			}
-			board, err := calls.NewSwitchboard(access, now)
-			if err != nil {
-				return nil, err
-			}
-			childOptions.Calls = childweb.Calls{Board: board, Relay: opt.relay, Now: now}
+		if callAPI.Enabled() {
+			childOptions.Calls = callAPI
 		}
 		if opt.foursPractice != nil {
 			childOptions.FoursPractice = opt.foursPractice
@@ -1327,4 +1337,22 @@ func readPrivateSecret(path string) ([]byte, error) {
 		return nil, errors.New("secret too short")
 	}
 	return data, nil
+}
+
+// guardianCallGate admits calls in the guardians' conversations exactly as
+// the chat admits messages: the conversation must be one the participant
+// may use right now (grants, locks, profiles and, for a child, its device).
+func guardianCallGate(chat *guardianchat.Store) calls.ThreadGate {
+	return calls.ThreadGate{Lookup: func(p calls.Principal, scope string) (authz.Participant, bool) {
+		actor := guardianchat.Actor{Participant: p.Who}
+		if p.Who.Kind == authz.ParticipantChild {
+			actor.DeviceID = p.DeviceID
+		}
+		for _, th := range chat.Threads(actor) {
+			if th.ID == scope {
+				return th.Peer, true
+			}
+		}
+		return authz.Participant{}, false
+	}}
 }

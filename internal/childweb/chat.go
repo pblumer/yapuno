@@ -100,12 +100,17 @@ func (h *handler) renderChat(w http.ResponseWriter, r *http.Request, s childsess
 		if guardian.Guardian.Kind == appearance.KindGuardian && guardian.Guardian.TenantID == s.TenantID {
 			h.offerPlay(&view, s, games.FamilyScope(s.TenantID, guardian.Guardian.ID, s.ChildID))
 		}
+		// The child may call its own guardian, too; the conversation id is
+		// the scope of the call.
+		if h.opt.Calls.Enabled() {
+			view.CallPath = "/child/chat/" + conversationID + "/call"
+		}
 	} else if name, ok := h.peerName(s, conversationID); ok {
 		view.Peer, view.PeerFigure = name, h.peerFigure(self, conversationID)
 		// A conversation between children is their contact: the same id is
 		// the scope of their games and calls.
 		h.offerPlay(&view, s, conversationID)
-		if h.opt.Calls.Board != nil {
+		if h.opt.Calls.Enabled() {
 			view.CallPath = "/child/chat/" + conversationID + "/call"
 		}
 	} else {

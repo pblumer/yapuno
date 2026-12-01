@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pblumer/yapuno/internal/authz"
 	"github.com/pblumer/yapuno/internal/contacts"
 )
 
@@ -13,9 +14,9 @@ var (
 	alex  = contacts.Party{TenantID: "tenant-a", ChildID: "child-a"}
 	bea   = contacts.Party{TenantID: "tenant-b", ChildID: "child-b"}
 	cleo  = contacts.Party{TenantID: "tenant-c", ChildID: "child-c"}
-	alexP = Principal{Party: alex, DeviceID: "dev-a"}
-	beaP  = Principal{Party: bea, DeviceID: "dev-b"}
-	cleoP = Principal{Party: cleo, DeviceID: "dev-c"}
+	alexP = Principal{Who: alex.Participant(), DeviceID: "dev-a"}
+	beaP  = Principal{Who: bea.Participant(), DeviceID: "dev-b"}
+	cleoP = Principal{Who: cleo.Participant(), DeviceID: "dev-c"}
 )
 
 const ab, ac = "scope-ab", "scope-ac"
@@ -31,12 +32,12 @@ type fakeGate struct {
 func (g *fakeGate) Check(p Principal, scope string, _ time.Time) Decision {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	pairs := map[string][2]contacts.Party{ab: {alex, bea}, ac: {alex, cleo}}
+	pairs := map[string][2]authz.Participant{ab: {alex.Participant(), bea.Participant()}, ac: {alex.Participant(), cleo.Participant()}}
 	pair, ok := pairs[scope]
 	if !ok || g.closed[scope] || p.DeviceID == "" {
 		return Decision{}
 	}
-	switch p.Party {
+	switch p.Who {
 	case pair[0]:
 		return Decision{Peer: pair[1], OK: true, QuietIn: g.quietIn}
 	case pair[1]:
@@ -151,7 +152,7 @@ func TestOutsidersAndOtherDevicesGetNothing(t *testing.T) {
 	must(t)(b.Act(beaP, ab, Action{Kind: Accept, Call: id}))
 	// Bea's other device sees the call but no session descriptions and cannot act.
 	must(t)(b.Act(alexP, ab, Action{Kind: Offer, Call: id, SDP: audioOffer}))
-	other := Principal{Party: bea, DeviceID: "dev-b2"}
+	other := Principal{Who: bea.Participant(), DeviceID: "dev-b2"}
 	v := must(t)(b.State(other, ab))
 	if v.Call == nil || v.Call.Offer != "" || !v.Call.Elsewhere {
 		t.Fatalf("other device: %+v", v.Call)

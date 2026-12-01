@@ -1,7 +1,7 @@
 # ADR-DRAFT: Voice calls from every chat and during live games
 
 - **Status:** Accepted by the maintainer and product owner on 2026-12-01 (see [approval record](APPROVALS.md)); not independently reviewed
-- **Implementation:** First part on a branch (pending review): guardian switch and quiet times, and calls between two children from their chat through a TURN relay; see [calls preview](../planning/calls-preview.md). Calls with the own guardian, between guardians and during live games, the push notice, the call log and call reports are not implemented. The game pages already update in place ([updates without reloading](../planning/chess-preview.md#updates-without-reloading)).
+- **Implementation:** On a branch (pending review): guardian switch and quiet times, and calls from every chat (two children, a child and its own guardian, guardians of connected families) through a TURN relay, on one switchboard; see [calls preview](../planning/calls-preview.md). Calls during live games, the push notice, the call log and call reports are not implemented. The game pages already update in place ([updates without reloading](../planning/chess-preview.md#updates-without-reloading)).
 - **Date:** 2026-12-01
 - **Deciders:** maintainers; child-safety, privacy, security and accessibility review required before any implementation reaches a child
 

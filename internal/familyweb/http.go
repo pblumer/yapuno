@@ -145,6 +145,9 @@ func headers(w http.ResponseWriter) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	// No page may use the microphone, camera or location unless it says so
+	// itself (a chat page with calls allows the microphone).
+	w.Header().Set("Permissions-Policy", "microphone=(), camera=(), geolocation=()")
 }
 
 // openReports returns a short count per child for guardians who may see that
