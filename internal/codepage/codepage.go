@@ -4,8 +4,9 @@
 // what the store returned.
 //
 // The page works without JavaScript: a code is chosen with one group of
-// radio buttons per place and posted with a form. The script only reloads
-// the page when the duel changes; it decides nothing.
+// radio buttons per place and posted with a form. The script only posts the
+// forms in the background and updates the page in place when the duel
+// changes, keeping an unsent choice; it decides nothing.
 package codepage
 
 import (
@@ -29,8 +30,8 @@ import (
 )
 
 // JS is served as "<Assets>/code.js". The page script of four in a row only
-// polls, ticks clocks (there are none here) and guards against a double
-// tap, so it is shared.
+// polls, updates the page in place, ticks clocks (there are none here) and
+// guards against a double tap, so it is shared.
 var JS = fourspage.JS
 
 // ColorNames are the colours by their digit.

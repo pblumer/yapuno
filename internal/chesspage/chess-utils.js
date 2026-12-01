@@ -53,7 +53,32 @@
     return "retry";
   }
 
-  const api = {parseLegal, sources, targets, promotionChoice, clockText, pollDelay, outcome};
+  // What to do with the answer to a form posted, or a page fetched, in the
+  // background. The answer is shown in place only when it is an HTML page
+  // and, after a redirect, the same page on the same origin; a redirect
+  // elsewhere on the own origin is followed, one to another origin never.
+  function afterFetch(r) {
+    const a = r || {};
+    let url = null;
+    let page = null;
+    try {
+      url = new URL(a.url);
+      page = new URL(a.page);
+    } catch (_) {
+      return {action: "retry"};
+    }
+    if (url.origin !== page.origin) return {action: "home"};
+    if (a.html === true && a.status >= 200 && a.status < 600) {
+      if (a.redirected === true && url.pathname !== page.pathname) {
+        return {action: "navigate", to: url.pathname + url.search};
+      }
+      return {action: "swap"};
+    }
+    if (a.status === 401 || a.status === 403) return {action: "home"};
+    return {action: "retry"};
+  }
+
+  const api = {parseLegal, sources, targets, promotionChoice, clockText, pollDelay, outcome, afterFetch};
   root.YapunoChess = api;
   if (typeof module === "object" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

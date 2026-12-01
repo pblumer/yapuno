@@ -207,3 +207,17 @@ func TestExplain(t *testing.T) {
 		t.Fatalf("other: %d", s)
 	}
 }
+
+// Four in a row (and the code-breaking game, which serves the same script)
+// updates in place like chess and never reloads by itself.
+func TestScriptUpdatesInPlace(t *testing.T) {
+	script := string(JS)
+	if strings.Contains(script, "location.reload") || strings.Contains(script, "innerHTML") || strings.Contains(script, "eval(") {
+		t.Error("script reloads or injects markup")
+	}
+	for _, want := range []string{"YapunoChess", "globalThis.YapunoLive", "live.start(", "afterFetch("} {
+		if !strings.Contains(script, want) {
+			t.Errorf("script lacks %s", want)
+		}
+	}
+}

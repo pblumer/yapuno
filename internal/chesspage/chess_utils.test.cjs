@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {parseLegal, targets, sources, clockText, pollDelay, outcome, promotionChoice} = require("./chess-utils.js");
+const {parseLegal, targets, sources, clockText, pollDelay, outcome, promotionChoice, afterFetch} = require("./chess-utils.js");
 
 test("legal moves are read strictly", () => {
   assert.deepEqual(parseLegal("e2e4 g1f3  e7e8q"), ["e2e4", "g1f3", "e7e8q"]);
@@ -54,4 +54,28 @@ test("state answers map to one action each", () => {
   assert.equal(outcome(403), "ended");
   assert.equal(outcome(0), "retry");
   assert.equal(outcome(503), "retry");
+});
+
+test("a background answer is shown in place only when it is this page", () => {
+  const page = "https://app.example.org/child/play/abc";
+  const base = {status: 200, redirected: true, url: page, page, html: true};
+  // A move: the server redirects back to the page, which is swapped in.
+  assert.deepEqual(afterFetch(base), {action: "swap"});
+  // A refused move is rendered at the action path with an error status.
+  assert.deepEqual(afterFetch({...base, status: 409, redirected: false, url: page + "/act"}), {action: "swap"});
+  // A query on the page (the code game's level) is still the same page.
+  assert.deepEqual(afterFetch({...base, page: page + "?level=easy", url: page}), {action: "swap"});
+  // The server sent the child elsewhere (game no longer allowed).
+  assert.deepEqual(afterFetch({...base, url: "https://app.example.org/child"}),
+    {action: "navigate", to: "/child"});
+  // Never follow a redirect to another origin.
+  assert.deepEqual(afterFetch({...base, url: "https://evil.example/child"}), {action: "home"});
+  // Plain-text refusals: signed out or not allowed go home.
+  assert.deepEqual(afterFetch({...base, status: 401, redirected: false, html: false}), {action: "home"});
+  assert.deepEqual(afterFetch({...base, status: 403, redirected: false, html: false}), {action: "home"});
+  // Anything else that is not a page is retried by the child, not shown.
+  assert.deepEqual(afterFetch({...base, status: 400, redirected: false, html: false}), {action: "retry"});
+  assert.deepEqual(afterFetch({...base, status: 502, html: false}), {action: "retry"});
+  assert.deepEqual(afterFetch({...base, status: 0, html: false}), {action: "retry"});
+  assert.deepEqual(afterFetch({}), {action: "retry"});
 });

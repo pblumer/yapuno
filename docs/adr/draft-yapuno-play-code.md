@@ -48,7 +48,7 @@ Chosen options (if approved): option 1 for both.
 - One game per child (`YAPUNO_CODE_PRACTICE_FILE`), allowed while the guardians allow the game. The computer draws a code uniformly from all codes of the level (`math/rand/v2`; the code is not a secret worth protecting against the child). The child may give up and see the code. No rating.
 
 ### Pages
-- One group of radio buttons per place, each colour a 44 × 44 px circle with its digit and an accessible name ("Stelle 2: Gelb"); the last guess is preselected. The page works without a script; the shared script of four in a row reloads on change and prevents a double tap.
+- One group of radio buttons per place, each colour a 44 × 44 px circle with its digit and an accessible name ("Stelle 2: Gelb"); the last guess is preselected. The page works without a script; the shared script of four in a row updates the page in place on change, keeps an unsent choice and prevents a double tap.
 - The level of a new invitation is chosen by a link (`?level=easy|normal`); anything else falls back to easy.
 
 ### One entry per person
