@@ -12,4 +12,4 @@ Implementation of identity, contacts, messaging and PWA remains separate work un
 
 ## 2026-12-01: voice calls
 
-The maintainer and product owner reviewed and approved the [voice calls ADR draft](draft-voice-calls.md), with the relay operated at yapuno.app. This is the maintainer's own approval. It is **not** the independent child-safety, privacy, security and accessibility review that the draft and AGENTS.md require before any child uses calls; that review is still open. The record keeps its draft name pending issue #9.
+The maintainer and product owner reviewed and approved the [voice calls ADR draft](draft-voice-calls.md), with the relay operated at turn.yapuno.app (a CNAME of the application server, so that yapuno.app itself stays free). This is the maintainer's own approval. It is **not** the independent child-safety, privacy, security and accessibility review that the draft and AGENTS.md require before any child uses calls; that review is still open. The record keeps its draft name pending issue #9.

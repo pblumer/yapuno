@@ -13,7 +13,7 @@ export YAPUNO_PAIRING_FILE=private/pairing.json
 export YAPUNO_CONTACTS_FILE=private/contacts.json
 export YAPUNO_MESSAGES_FILE=private/messages.log
 export YAPUNO_CALLS_FILE=private/calls.json
-export YAPUNO_TURN_URLS="turn:yapuno.app:3478?transport=udp,turn:yapuno.app:3478?transport=tcp"
+export YAPUNO_TURN_URLS="turn:turn.yapuno.app:3478?transport=udp,turn:turn.yapuno.app:3478?transport=tcp"
 export YAPUNO_TURN_SECRET_FILE=private/turn-secret   # 0600, at least 32 bytes, the relay's static-auth-secret
 export YAPUNO_TIME_ZONE=Europe/Zurich               # default
 go run ./cmd/yapuno-web
