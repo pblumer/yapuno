@@ -54,7 +54,7 @@ Chosen options (if approved; product owner decisions of 2026-11-30: partners as 
 
 ### Pages
 - Each column is a submit button of one form; the page works without a script. Each column has an accessible name ("Spalte 4: von unten Gelb, Rot. Noch 4 frei, hier einwerfen"); the winning four and the last disc are marked by shape as well as colour. Seven columns fill the width of small phones, so each column is at least 44 CSS px wide from a 308 px viewport on.
-- The script ticks the clock, reloads when the state signature changes and prevents a double tap; it decides nothing. It reuses the tested helpers of the chess page.
+- The script ticks the clock, updates the page in place when the state signature changes or an action was sent (see [updates without reloading](../planning/chess-preview.md#updates-without-reloading)) and prevents a double tap; it decides nothing. It reuses the tested helpers and the in-place update of the chess page.
 - Links: next to each crew member and each guardian on the child's home page, in the chat with the same person (child and guardian side), under "Üben" on the child's home page, and on the guardian's overview. Every link is shown only while the store allows the game; the page and every action authorize again.
 
 ### Notifications

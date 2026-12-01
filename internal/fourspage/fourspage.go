@@ -4,8 +4,8 @@
 // returned it.
 //
 // The page works without JavaScript: each column is a submit button of one
-// form. The script adds a ticking clock, a reload when the game changes and
-// protection against a double tap; it decides nothing.
+// form. The script adds a ticking clock, updates in place instead of loading
+// a new page, and protection against a double tap; it decides nothing.
 package fourspage
 
 import (
@@ -29,8 +29,17 @@ import (
 var script []byte
 
 // JS is served as "<Assets>/fours.js": the tested pure helpers of the chess
-// page (clock text, poll delay, poll outcome) followed by this page's script.
-var JS = append(append(append([]byte{}, chesspage.UtilsJS...), '\n'), script...)
+// page (clock text, poll delay, poll and answer outcome), the in-place
+// update of game pages and this page's script.
+var JS = join(chesspage.UtilsJS, chesspage.LiveJS, script)
+
+func join(parts ...[]byte) []byte {
+	var out []byte
+	for _, p := range parts {
+		out = append(append(out, p...), '\n')
+	}
+	return out
+}
 
 // Cell is one place on the board as shown.
 type Cell struct {

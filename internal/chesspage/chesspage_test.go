@@ -330,3 +330,26 @@ func mv(t *testing.T, s string) chess.Move {
 	}
 	return m
 }
+
+// The live pages must never navigate on their own: a call (see the voice
+// ADR draft) lives in the open page and would end with a reload. Both game
+// scripts carry the in-place update, which only shows the server's page.
+func TestGameScriptsUpdateInPlace(t *testing.T) {
+	for name, script := range map[string]string{"chess": string(JS), "live": string(LiveJS)} {
+		if strings.Contains(script, "location.reload") || strings.Contains(script, ".submit()") {
+			t.Errorf("%s script reloads or navigates by itself", name)
+		}
+		if strings.Contains(script, "innerHTML") || strings.Contains(script, "outerHTML") || strings.Contains(script, "eval(") ||
+			strings.Contains(script, "insertAdjacentHTML") || strings.Contains(script, "document.write") {
+			t.Errorf("%s script injects markup", name)
+		}
+	}
+	if !strings.Contains(string(JS), "globalThis.YapunoLive") || !strings.Contains(string(JS), "live.start(") || !strings.HasPrefix(string(JS), string(LiveJS)) {
+		t.Error("chess script does not start the in-place update")
+	}
+	for _, want := range []string{"DOMParser", `getElementById("yp-play")`, "afterFetch(", `credentials: "same-origin"`} {
+		if !strings.Contains(string(LiveJS), want) {
+			t.Errorf("live script lacks %s", want)
+		}
+	}
+}

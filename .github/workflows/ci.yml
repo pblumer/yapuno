@@ -34,6 +34,7 @@ jobs:
           node --check internal/chatpage/chat-utils.js
           node --check internal/chesspage/chess.js
           node --check internal/chesspage/chess-utils.js
+          node --check internal/chesspage/play-live.js
           node --check internal/fourspage/fours.js
           node --check internal/childweb/push.js
           node --check internal/childweb/push-utils.js

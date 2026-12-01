@@ -4,8 +4,9 @@
 // the game as the store returned it.
 //
 // The page works without JavaScript: a move is typed and posted with a form.
-// The script adds tap-to-move on the board, a ticking clock and a reload
-// when the game changes; it never decides anything the server decides.
+// The script adds tap-to-move on the board, a ticking clock, and posts and
+// updates in place instead of loading a new page; it never decides anything
+// the server decides.
 package chesspage
 
 import (
@@ -24,10 +25,21 @@ import (
 	"github.com/pblumer/yapuno/internal/skin"
 )
 
-// JS and UtilsJS are served by the child area under its own path.
-//
+// JS and UtilsJS are served by the child area under its own path. JS is
+// the in-place update of the game pages (LiveJS) followed by the chess
+// page's own script.
+var JS = append(append(append([]byte{}, LiveJS...), '\n'), chessScript...)
+
 //go:embed chess.js
-var JS []byte
+var chessScript []byte
+
+// LiveJS posts the forms of a game page in the background and replaces the
+// page's main element with the server's answer, so the page is never
+// reloaded. Four in a row and the code-breaking game serve it too. It needs
+// UtilsJS before it.
+//
+//go:embed play-live.js
+var LiveJS []byte
 
 //go:embed chess-utils.js
 var UtilsJS []byte
@@ -145,7 +157,8 @@ var modeTexts = map[games.Mode]string{
 var modeOrder = []games.Mode{games.Correspondence, games.Live5, games.Live10, games.Live20}
 
 // Signature changes whenever what the page shows changes, apart from the
-// running clock. The script reloads the page when it differs.
+// running clock. The script fetches the page and updates it in place when
+// it differs.
 func Signature(v *games.View) string {
 	if v == nil {
 		return "none"
