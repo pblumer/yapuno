@@ -95,8 +95,11 @@ func TestChildPlaysOwnGuardianAndSeesOnlyOwnRating(t *testing.T) {
 	if !strings.Contains(home, "Deine Schachwertung: <strong>980</strong>") {
 		t.Fatalf("child's rating: %s", home)
 	}
+	// A rating is a standalone number; random identifiers on the page (the
+	// game id in data-sig is 32 hex characters) may contain the same digits.
+	rating := regexp.MustCompile(`(^|[^0-9A-Za-z])(980|1020)([^0-9A-Za-z]|$)`)
 	for _, page := range []string{"/family", "/family/play/child-a", "/family/games?child_id=child-a"} {
-		if body := s.do(http.MethodGet, page, anna, nil).Body.String(); strings.Contains(body, "Schachwertung") || strings.Contains(body, "980") || strings.Contains(body, "1020") {
+		if body := s.do(http.MethodGet, page, anna, nil).Body.String(); strings.Contains(body, "Schachwertung") || rating.MatchString(body) {
 			t.Fatalf("guardian sees a rating on %s", page)
 		}
 	}
