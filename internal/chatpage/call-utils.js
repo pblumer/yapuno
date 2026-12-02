@@ -83,7 +83,59 @@
     return out;
   }
 
-  const api = {callScreen, durationText, backoff};
+  // Why the microphone could not be used, by the name of the browser's
+  // error. The name is kept in brackets for the trial; anything that is not
+  // a plain identifier is dropped.
+  function micNotice(name) {
+    const n = typeof name === "string" && /^[A-Za-z]{1,40}$/.test(name) ? name : "";
+    let text;
+    switch (n) {
+      case "NotAllowedError":
+      case "SecurityError":
+        text = "Das Mikrofon ist für diese Seite nicht erlaubt. Erlaube es in den Einstellungen des Browsers oder des Telefons und versuch es nochmals.";
+        break;
+      case "NotFoundError":
+      case "OverconstrainedError":
+        text = "Kein Mikrofon gefunden.";
+        break;
+      case "NotSupportedError":
+        text = "Dieser Browser kann das Mikrofon hier nicht verwenden. Öffne Yapuno in Safari oder Chrome und versuch es nochmals.";
+        break;
+      case "NotReadableError":
+        text = "Das Mikrofon wird gerade von einer anderen App benutzt. Beende sie und versuch es nochmals.";
+        break;
+      default:
+        text = "Das Mikrofon konnte nicht gestartet werden.";
+    }
+    return n ? text + " (" + n + ")" : text;
+  }
+
+  // Why a call request did not go through, by HTTP status (0 = no answer).
+  function requestNotice(status, peer) {
+    const name = typeof peer === "string" && peer !== "" ? peer : "Dein Kontakt";
+    switch (status) {
+      case 200:
+        return "";
+      case 409:
+        return name + " ist gerade nicht erreichbar. Versuch es später nochmals.";
+      case 429:
+        return "Ihr habt euch in der letzten Stunde schon oft angerufen. Versuch es später nochmals.";
+      case 401:
+      case 403:
+        return "Anrufen ist gerade nicht möglich.";
+      case 0:
+        return "Keine Verbindung. Prüfe das Internet und versuch es nochmals.";
+    }
+    return "Das hat nicht geklappt. Versuch es nochmals.";
+  }
+
+  // The notice to show now: until it expires, and never over a call.
+  function shownNotice(notice, now, live) {
+    if (!notice || live || typeof notice.text !== "string" || !(now <= notice.until)) return "";
+    return notice.text;
+  }
+
+  const api = {callScreen, durationText, backoff, micNotice, requestNotice, shownNotice};
   root.YapunoCallUtils = api;
   if (typeof module === "object" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
